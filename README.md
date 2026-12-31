@@ -54,7 +54,7 @@ The first two 300B resonances sit in ranges published by J.C. Verdier in [Kinky 
 - The voltage drop of the 274B is an estimate based on the similar 5R4-G.
 - With the speaker load, the 300B and 252A differ little in distortion. Differences are clearer into the 8 ohm resistor.
 - Not modelled: variation between tubes and brands, ageing, vibration from the speaker reaching the tubes, magnetic saturation of the transformer.
-- Not yet compared by ear with real hardware. Playback has been confirmed in Chromium and in Safari on macOS; phones are untested.
+- Not yet compared by ear with real hardware. Playback has been confirmed in Chromium, in Safari on macOS and in Chrome on an Android phone; iPhone is untested.
 
 ## License
 
