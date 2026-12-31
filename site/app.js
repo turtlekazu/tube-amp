@@ -12,7 +12,7 @@ const say = (t) => { $('#msg').textContent = t; clearTimeout(say.t); if (t) say.
 let scene = null;
 try {
   scene = createScene($('#gl'), { click: () => set({ bypass: !S.bypass }), tap: (s, side, k) => { tap(s, side, k); if (s !== 'chassis' && s !== slot) openPicker(s); }, // a tap also shows that tube's list; tapping the same kind again only taps
-    knob: (n, d) => n === 'watts' ? set({ watts: fromW(Math.max(0, Math.min(1, toW(S.watts) + d))) }) : set({ volume: Math.max(0, Math.min(1, S.volume + d)) }) });
+    knob: (n, x) => set(n === 'watts' ? { watts: fromW(x) } : { volume: x }) });
 } catch (e) { console.error(e); say('The 3D view could not start. Sound and controls still work.'); }
 
 // ---- audio ----

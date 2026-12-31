@@ -114,12 +114,17 @@ export function createScene(canvas, on) {
   let at = null; const rocks = new Map(); const REST = new T.Quaternion(), ax = V(0, 0, 0);
   function rock(o, dir, size) { if (reduce) return; rocks.set(o, { t: performance.now(), dir, size: Math.min(1.6, size + (rocks.get(o)?.size || 0) * .3) }); dirty = 2; }
   function tapped(slot, side, strength) { const d = V(-Math.sin(v.az), 0, -Math.cos(v.az)); if (slot === 'chassis') rock(amp, d, .12); else if (tubes[slot][side]) rock(tubes[slot][side], d, strength); }
-  canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); const h = hit(e); drag = { x: e.clientX, y: e.clientY, h, at, az: tgt.az, el: tgt.el, moved: 0, last: e.clientY - e.clientX }; });
-  canvas.addEventListener('pointermove', (e) => { if (!drag) { const h = hit(e); if (h !== hover) { hover = h; canvas.style.cursor = h && h !== 'chassis' ? (h in knobs ? 'ns-resize' : 'pointer') : 'grab'; on.hover?.(h); } return; }
+  // Knobs: the mark points at the pointer. The pointer is projected onto the face of the knob, so this holds from any viewing angle
+  const TURN = 4.7, face = new T.Plane(), kp = V(0, 0), q3 = V(0, 0);
+  function turn(d, e) { const b = canvas.getBoundingClientRect(); m2.set((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2); ray.setFromCamera(m2, cam); knobs[d.h].getWorldPosition(kp); kp.z += 1.99; face.setFromNormalAndCoplanarPoint(V(0, 0, 1), kp);
+    if (!ray.ray.intersectPlane(face, q3)) return; const x = q3.x - kp.x, y = q3.y - kp.y; if (Math.hypot(x, y) < .4) return; const a = Math.atan2(x, y); // clockwise from the top
+    d.a = d.a == null ? a : d.a + Math.atan2(Math.sin(a - d.a), Math.cos(a - d.a)); on.knob(d.h, Math.max(0, Math.min(1, .5 + d.a / TURN))); } // counting turns stops it jumping from full to zero across the gap
+  canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); const h = hit(e); drag = { x: e.clientX, y: e.clientY, h, at, az: tgt.az, el: tgt.el, moved: 0 }; if (h in knobs) canvas.style.cursor = 'grabbing'; });
+  canvas.addEventListener('pointermove', (e) => { if (!drag) { const h = hit(e); if (h !== hover) { hover = h; canvas.style.cursor = h && h !== 'chassis' ? (h in knobs ? 'grab' : 'pointer') : 'grab'; on.hover?.(h); } return; }
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
-    if (drag.h in knobs) { const q = e.clientY - e.clientX; on.knob(drag.h, (drag.last - q) / 220); drag.last = q; } else if (drag.moved > 4) { tgt.az = Math.max(-1.35, Math.min(1.35, drag.az - dx * .005)); tgt.el = Math.max(.06, Math.min(1.35, drag.el + dy * .005)); } });
+    if (drag.h in knobs) { if (drag.moved > 3) turn(drag, e); } else if (drag.moved > 4) { tgt.az = Math.max(-1.35, Math.min(1.35, drag.az - dx * .005)); tgt.el = Math.max(.06, Math.min(1.35, drag.el + dy * .005)); } });
   const up = () => { if (drag && drag.moved < 5 && drag.h && !(drag.h in knobs)) { const { h, at } = drag, u = at.object.userData;
-    if (h === 'chassis') { tapped(h); on.tap(h, 0, 1); } else if (u.root) { const y = (at.point.y - u.root.position.y) / (u.root.userData.height * u.root.scale.y), s = Math.max(.35, Math.min(1, .15 + .95 * y)); tapped(h, u.side, s); on.tap(h, u.side, s); } else on.click(h); } drag = null; }; canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', () => { drag = null; });
+    if (h === 'chassis') { tapped(h); on.tap(h, 0, 1); } else if (u.root) { const y = (at.point.y - u.root.position.y) / (u.root.userData.height * u.root.scale.y), s = Math.max(.35, Math.min(1, .15 + .95 * y)); tapped(h, u.side, s); on.tap(h, u.side, s); } else on.click(h); } if (drag?.h in knobs) canvas.style.cursor = 'grab'; drag = null; }; canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', () => { drag = null; });
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); tgt.dist = Math.max(48, Math.min(home.dist * 1.6, tgt.dist * Math.exp(e.deltaY * .0011))); }, { passive: false });
   function size() { const w = innerWidth, h = innerHeight; r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.setSize(w, h, false); cam.aspect = w / h; const n = w < 760; shift = n ? -.17 : w < 1180 ? -.075 : -.035; home.dist = Math.max(104, 104 * (n ? 1.16 : 1.36) / cam.aspect); if (!size.done) { tgt.dist = v.dist = home.dist; size.done = 1; } dirty = 2; }
   addEventListener('resize', () => { size(); tgt.dist = home.dist; }); size();
@@ -130,7 +135,7 @@ export function createScene(canvas, on) {
     cam.position.set(look.x + v.dist * Math.sin(v.az) * Math.cos(v.el), look.y + v.dist * Math.sin(v.el), look.z + v.dist * Math.cos(v.az) * Math.cos(v.el)); cam.lookAt(look); S.fog.near = v.dist - 4; S.fog.far = v.dist + 130; cam.setViewOffset(innerWidth, innerHeight, side, -shift * innerHeight, innerWidth, innerHeight); r.render(S, cam); }
   frame();
   return { setTube, tapped, reset() { Object.assign(tgt, home); }, setSide(px) { sideT = px; dirty = 2; },
-    setKnob(n, x) { const g = knobs[n], a = (.5 - x) * 4.7; if (g.userData.a !== a) { g.userData.a = a; g.rotation.set(Math.PI / 2, 0, 0); g.rotateY(a); dirty = 2; } },
+    setKnob(n, x) { const g = knobs[n], a = (.5 - x) * TURN; if (g.userData.a !== a) { g.userData.a = a; g.rotation.set(Math.PI / 2, 0, 0); g.rotateY(a); dirty = 2; } },
     setBypass(b) { sw.userData.h.rotation.x = b ? .42 : -.42; led.material.color.set(b ? 0x4a4744 : 0xffa040); dirty = 2; },
     /** glow the plates red with the degree of overload, 0..1 */
     setHeat(x) { heat += (x - heat) * .18; const q = Math.round(heat * 40) / 40; if (setHeatLast !== q) { setHeatLast = q; tubes.pow.forEach((g) => g.userData.plates.forEach((m) => { m.emissiveIntensity = q * .42; })); dirty = 2; } } };
