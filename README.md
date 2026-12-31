@@ -43,7 +43,7 @@ The circuit is written with nodal analysis and its linear part is reduced ahead 
 
 ## Tapping the tubes
 
-Click a tube, or the chassis, to tap it. No sample or effect is played: each tube's electrodes are three damped resonators (`Body` in `dsp/lib.rs`), and their displacement changes the gain factor and perveance of the tube while the circuit is being solved. A small share of every tap reaches the other tubes through the chassis.
+Click a tube, or the chassis, to tap it. A tap also opens the list for swapping that tube. No sample or effect is played: each tube's electrodes are three damped resonators (`Body` in `dsp/lib.rs`), and their displacement changes the gain factor and perveance of the tube while the circuit is being solved. A small share of every tap reaches the other tubes through the chassis.
 
 The first two 300B resonances sit in ranges published by J.C. Verdier in [Kinky Triodes](http://www.jcverdier.com/ADSL/kin300EN.html): 150-200 Hz for the filament, 500-700 Hz for the grid. All other frequencies, and all sizes and decay times, are estimates.
 
