@@ -69,3 +69,7 @@ The code is [MIT](LICENSE). Third-party material keeps its own license, listed b
 - three.js: MIT (`site/lib/three-LICENSE.txt`)
 - Recordings: not covered by the MIT license. `summer-presto.mp3` is by John Harrison and the Wichita State University Chamber Players, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The Grieg and Chopin recordings are released as public domain by Musopen, and `roof-tops.mp3` is CC0. Full credits and sources: [CREDITS.txt](site/music/CREDITS.txt).
 - Inspiration and screen layout: [rauchg/vinyl](https://github.com/rauchg/vinyl) (MIT)
+
+## Maker names
+
+Maker names identify the tubes and the published data behind the models. They are trademarks of their respective owners. Tube Amp is an independent project, not affiliated with or endorsed by any of them.
