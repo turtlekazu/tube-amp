@@ -11,7 +11,7 @@ const say = (t) => { $('#msg').textContent = t; clearTimeout(say.t); if (t) say.
 // ---- 3D ----
 let scene = null;
 try {
-  scene = createScene($('#gl'), { click: (h) => h === 'bypass' ? set({ bypass: !S.bypass }) : openPicker(h), knob: (n, d) => n === 'watts' ? set({ watts: fromW(Math.max(0, Math.min(1, toW(S.watts) + d))) }) : set({ volume: Math.max(0, Math.min(1, S.volume + d)) }) });
+  scene = createScene($('#gl'), { click: () => set({ bypass: !S.bypass }), tap, knob: (n, d) => n === 'watts' ? set({ watts: fromW(Math.max(0, Math.min(1, toW(S.watts) + d))) }) : set({ volume: Math.max(0, Math.min(1, S.volume + d)) }) });
 } catch (e) { console.error(e); say('The 3D view could not start. Sound and controls still work.'); }
 
 // ---- audio ----
@@ -29,6 +29,14 @@ const start = () => starting ||= (async () => {
   ctx = new AudioContext({ latencyHint: 'playback' }); await ctx.audioWorklet.addModule('worklet.js');
   src = ctx.createMediaElementSource(audio); trim = ctx.createGain(); trim.gain.value = 10 ** (trimDb / 20); src.connect(trim); await makeNode();
 })().catch((e) => { starting = null; throw e; });
+/** Tap a tube or the chassis: the solver shakes the electrodes, and the sound is whatever the circuit makes of it */
+const TAP = { drv: 0, pow: 1, rect: 2, chassis: 3 };
+async function tap(s, side, strength) {
+  if (S.bypass) say('Bypass is on. Switch to Tubes to hear the tap.');
+  try { const p = start(); ctx?.resume(); await p; await ctx.resume(); node.port.postMessage({ tap: [TAP[s], side, strength] }); }
+  catch (e) { console.error(e); say('Sound could not start. Try another browser.'); }
+}
+const tapFrom = (s) => { const side = tapFrom.n = 1 - (tapFrom.n || 0), k = s === 'rect' ? 0 : side; scene?.tapped(s, k, 1); tap(s, k, 1); };
 // Loading: recordings are fetched whole, test sounds are generated on the spot
 const urls = new Map(); const DEFAULT = 'chopin'; let cur = DEFAULT, job = 0;
 const setTrim = (db) => { trimDb = db; if (trim) trim.gain.value = 10 ** (db / 20); };
@@ -115,10 +123,10 @@ $('#watts').oninput = (e) => set({ watts: fromW(e.target.value / 100) }); $('#vo
 for (const [id, f] of [['auto', (v) => ({ auto: !!v })], ['load', (v) => ({ load: v })], ['rate', (v) => ({ rate: v })]]) $('#' + id).onclick = (e) => { if (e.target.dataset.v) set(f(+e.target.dataset.v)); };
 $('#view').onclick = (e) => { if (e.target.dataset.v) set({ view: e.target.dataset.v }); };
 $('#ab').onclick = (e) => { if (e.target.dataset.b) set({ bypass: e.target.dataset.b === '1' }); };
-document.querySelectorAll('#chain button').forEach((b) => b.onclick = () => openPicker(b.dataset.slot)); $('#picker .x').onclick = closePicker;
+document.querySelectorAll('#chain button').forEach((b) => b.onclick = () => openPicker(b.dataset.slot)); $('#picker .x').onclick = closePicker; $('#tapBtn').onclick = () => tapFrom(slot);
 $('#ctlBtn').onclick = () => { const c = $('#controls'); c.hidden = !c.hidden; $('#ctlBtn').setAttribute('aria-expanded', !c.hidden); if (!c.hidden) { showTracks(false); closePicker(); } side(); };
 $('#reset').onclick = () => scene?.reset(); $('#more').onclick = () => $('#about').showModal(); $('#about .x').onclick = () => $('#about').close(); $('#about').onclick = (e) => { if (e.target === $('#about')) $('#about').close(); };
-addEventListener('keydown', (e) => { if (e.target.closest?.('button,input,dialog') && e.code === 'Space') return; if (e.code === 'Space') { e.preventDefault(); toggle(); } else if (e.key === 'b' && !e.metaKey && !e.ctrlKey) set({ bypass: !S.bypass }); else if (e.key === 'Escape') { closePicker(); showTracks(false); $('#controls').hidden = true; side(); } });
+addEventListener('keydown', (e) => { if (e.target.closest?.('button,input,dialog') && e.code === 'Space') return; if (e.code === 'Space') { e.preventDefault(); toggle(); } else if (e.key === 't' && !e.metaKey && !e.ctrlKey) tapFrom(slot || 'drv'); else if (e.key === 'b' && !e.metaKey && !e.ctrlKey) set({ bypass: !S.bypass }); else if (e.key === 'Escape') { closePicker(); showTracks(false); $('#controls').hidden = true; side(); } });
 let dn = 0; addEventListener('dragenter', (e) => { e.preventDefault(); dn++; document.body.classList.add('dragging'); }); addEventListener('dragover', (e) => e.preventDefault()); addEventListener('dragleave', () => { if (--dn <= 0) { dn = 0; document.body.classList.remove('dragging'); } }); addEventListener('drop', (e) => { e.preventDefault(); dn = 0; document.body.classList.remove('dragging'); openFile(e.dataTransfer.files[0]); });
 
 // ---- measurement panel: waveforms, plate curves, operating point ----

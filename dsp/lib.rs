@@ -36,6 +36,44 @@ const RECTS: [f64; 3] = [
     0.250 / 548.4, // 274B  estimate: 67V @250mA of the similar 5R4
     0.225 / 291.86, // 5U4G 44V @225mA
 ];
+/// Mechanical resonances of the electrodes: (frequency [Hz], decay time constant [s], displacement for a full tap).
+/// Displacement is relative to the grid-cathode spacing (cathode-plate in rectifiers).
+/// The 300B frequencies sit in the published ranges (filament 150-200 Hz, grid 500-700 Hz). The rest, and every decay and size, are estimates.
+type Modes = [(f64, f64, f64); 3];
+const DRV_MODES: [Modes; 3] = [
+    [(780.0, 0.16, 0.099), (2350.0, 0.10, 0.054), (4100.0, 0.06, 0.025)], // ECC83
+    [(610.0, 0.14, 0.099), (1870.0, 0.09, 0.054), (3500.0, 0.06, 0.025)], // ECC82
+    [(1450.0, 0.09, 0.072), (3200.0, 0.06, 0.04), (5400.0, 0.04, 0.018)], // 6DJ8 (stiff frame grid)
+];
+const POW_MODES: [Modes; 5] = [
+    [(172.0, 0.55, 0.32), (610.0, 0.30, 0.26), (1480.0, 0.12, 0.036)], // 300B
+    [(154.0, 0.65, 0.234), (540.0, 0.34, 0.126), (1310.0, 0.13, 0.036)], // 252A
+    [(205.0, 0.45, 0.234), (690.0, 0.25, 0.126), (1620.0, 0.10, 0.036)], // 2A3
+    [(430.0, 0.09, 0.18), (1240.0, 0.06, 0.09), (2600.0, 0.04, 0.027)], // EL34
+    [(350.0, 0.10, 0.18), (1050.0, 0.07, 0.09), (2200.0, 0.04, 0.027)], // KT88
+];
+const RECT_MODES: [Modes; 3] = [
+    [(520.0, 0.08, 0.144), (1400.0, 0.05, 0.072), (2700.0, 0.03, 0.018)], // GZ34
+    [(180.0, 0.45, 0.234), (560.0, 0.20, 0.09), (1500.0, 0.10, 0.018)], // 274B
+    [(195.0, 0.40, 0.234), (600.0, 0.18, 0.09), (1550.0, 0.10, 0.018)], // 5U4G
+];
+/// Share of a tap that reaches the other tubes through the chassis
+const CHASSIS: f64 = 0.06;
+
+/// Electrodes of one tube as three damped resonators
+#[derive(Clone, Copy)]
+struct Body { z: [[f64; 2]; 3], rot: [[f64; 2]; 3], a: [f64; 3], on: bool }
+impl Body {
+    const fn new() -> Body { Body { z: [[0.0; 2]; 3], rot: [[0.0; 2]; 3], a: [0.0; 3], on: false } }
+    fn tune(&mut self, m: &Modes, fs: f64) { *self = Body::new(); for i in 0..3 { let (f, tau, a) = m[i]; let r = (-1.0 / (tau * fs)).exp(); let w = 2.0 * PI * f / fs; self.rot[i] = [r * w.cos(), r * w.sin()]; self.a[i] = a; } }
+    /// A tap changes velocity, so displacement starts from where it was
+    fn tap(&mut self, x: f64) { for i in 0..3 { self.z[i][0] += self.a[i] * x; } self.on = true; }
+    #[inline] fn step(&mut self) -> f64 { let mut x = 0.0; let mut e = 0.0;
+        for i in 0..3 { let [c, s] = self.rot[i]; let [a, b] = self.z[i]; self.z[i] = [a * c - b * s, a * s + b * c]; x += self.z[i][1]; e += a.abs() + b.abs(); }
+        if e < 1e-7 { self.z = [[0.0; 2]; 3]; self.on = false; }
+        0.45 * (x / 0.45).tanh() }
+}
+
 /// Peak secondary voltage of the fixed amplifier used by drop-in mode (designed for ECC83 + 300B + 274B)
 const FIXED_VSEC: f64 = 586.0;
 
@@ -43,6 +81,8 @@ const FIXED_VSEC: f64 = 586.0;
     if x > 35.0 { (x, 1.0) } else if x < -35.0 { let e = x.exp(); (e, e) } else { let e = x.exp(); ((1.0 + e).ln(), e / (1.0 + e)) }
 }
 impl Tube {
+    /// Coefficients with the grid moved by x towards the cathode: perveance goes with 1/d^2, and the gain factor rises as the grid leaves the plate
+    #[inline] fn bent(&self, x: f64) -> Tube { Tube { mu: self.mu * (1.0 + 0.3 * x), kg: self.kg * (1.0 - x) * (1.0 - x), ..*self } }
     /// (Ig, dIg/dVg, Ip, dIp/dVg, dIp/dVp)
     #[inline] fn eval(&self, vg: f64, vp: f64) -> (f64, f64, f64, f64, f64) {
         let (s, ds) = softplus((vg - 0.2) * 12.5);
@@ -214,6 +254,7 @@ impl Psu {
 #[derive(Clone, Copy, PartialEq)] enum Phase { Run, FadeOut, Settle(u32), Probe(u32), FadeIn }
 
 struct Amp { fs: f64, os: usize, cfg: Config, next: Config, lin: Lin, lin_be: Lin, tubes: [Tube; 2], ch: [Chan; 2], psu: Psu,
+    body: [Body; 5], // driver L/R, power L/R, rectifier
     phase: Phase, fade: f64, gain: f64, probe: (f64, f64, f64), vsec_ref: f64,
     fir: Vec<f64>, up: [[f64; 2 * TAPS]; 2], dn: [Vec<f64>; 2], dnp: usize, upp: usize, dly: [[f32; TAPS]; 2], dp: usize,
     watts: f64, vin: f64, vin_t: f64, bypass: f64, bypass_t: f64, volume: f64, vol_t: f64,
@@ -244,10 +285,13 @@ impl Amp {
         let sum: f64 = fir.iter().sum(); for x in fir.iter_mut() { *x /= sum; }
         Amp { fs, os, cfg: c, next: c, lin: Lin::new(&net, fs * os as f64, false), lin_be: Lin::new(&net, SETTLE_FS, true), tubes: [DRIVERS[0].0, POWERS[0].0], ch: [Chan::new(); 2],
             psu: Psu { ph: 0.0, c1: 0.0, il: 0.0, vb: 0.0, vsec: FIXED_VSEC, k: RECTS[1], i_rect: 0.0, drop: 0.0 },
-            phase: Phase::Settle(0), fade: 0.0, gain: 8.0, probe: (0.0, 0.0, 0.0), vsec_ref: FIXED_VSEC, fir, up: [[0.0; 2 * TAPS]; 2], dn: [vec![0.0; 2 * n], vec![0.0; 2 * n]], dnp: 0, upp: 0, dly: [[0.0; TAPS]; 2], dp: 0,
+            body: [Body::new(); 5], phase: Phase::Settle(0), fade: 0.0, gain: 8.0, probe: (0.0, 0.0, 0.0), vsec_ref: FIXED_VSEC, fir, up: [[0.0; 2 * TAPS]; 2], dn: [vec![0.0; 2 * n], vec![0.0; 2 * n]], dnp: 0, upp: 0, dly: [[0.0; TAPS]; 2], dp: 0,
             watts: 3.0, vin: 0.0, vin_t: 0.0, bypass: 0.0, bypass_t: 0.0, volume: 0.0, vol_t: 0.8, lw: [0.0; 2], ld: [0.0; 2], pw: 1e-9, pd: 1e-9, match_: 1.0, dc: [[0.0; 2]; 2],
             sn: 0, tn: 0, tdiv: 0, iters: 0, steps: 0, itmax: 0, fails: 0, acc: [0.0; 6], accn: 0.0, pk: 0.0 }
     }
+    /// Fit still electrodes for the chosen tubes
+    fn tune(&mut self) { let c = self.next; let fs = self.fs * self.os as f64;
+        for i in 0..5 { self.body[i].tune(match i { 0 | 1 => &DRV_MODES[c.drv], 2 | 3 => &POW_MODES[c.pow], _ => &RECT_MODES[c.rect] }, fs); } }
     fn begin_settle(&mut self) {
         self.cfg = self.next; let c = self.cfg; let net = netlist(c);
         self.lin = Lin::new(&net, self.fs * self.os as f64, false); self.lin_be = Lin::new(&net, SETTLE_FS, true);
@@ -288,6 +332,8 @@ impl Amp {
         let os = self.os; let fs2 = self.fs * os as f64; let dt = 1.0 / fs2; let nt = self.fir.len();
         match self.phase { Phase::Settle(k) => self.settle(k, 512), Phase::Probe(k) => self.probe_gain(k, 384), _ => {} }
         let run = !matches!(self.phase, Phase::Settle(_) | Phase::Probe(_));
+        // taps wait until the circuit is up; loudness matching pauses while electrodes ring, so a tap does not turn the music down
+        let ringing = matches!(self.phase, Phase::Run | Phase::FadeOut) && self.body.iter().any(|b| b.on);
         let sm = 1.0 - (-1.0 / (0.02 * self.fs)).exp(); let kl = 1.0 - (-2.0 * PI * 120.0 / self.fs).exp(); let ke = 1.0 - (-1.0 / (2.5 * self.fs)).exp(); let km = 1.0 - (-1.0 / (0.4 * self.fs)).exp();
         for s in 0..n {
             self.vin += sm * (self.vin_t - self.vin); self.bypass += sm * (self.bypass_t - self.bypass); self.volume += sm * (self.vol_t - self.volume);
@@ -299,10 +345,12 @@ impl Amp {
                     let mut u = [0.0; 2];
                     for c in 0..2 { let h = &self.up[c][self.upp..self.upp + TAPS]; let mut a = 0.0; for t in 0..TAPS { a += self.fir[t * os + p] * h[t]; } u[c] = a * os as f64 * self.vin; }
                     let vb = self.psu.vb; let mut load = 0.0;
+                    let mut x = [0.0; 5]; if ringing { for i in 0..5 { if self.body[i].on { x[i] = self.body[i].step(); } } }
                     self.dnp = if self.dnp == 0 { nt - 1 } else { self.dnp - 1 };
-                    for c in 0..2 { let k = self.ch[c].step(&self.lin, &self.tubes, [vb, u[c]]); load += self.ch[c].i_b; let y = self.ch[c].v_out;
+                    for c in 0..2 { let k = if ringing { let t = [self.tubes[0].bent(x[c]), self.tubes[1].bent(x[2 + c])]; self.ch[c].step(&self.lin, &t, [vb, u[c]]) } else { self.ch[c].step(&self.lin, &self.tubes, [vb, u[c]]) }; load += self.ch[c].i_b; let y = self.ch[c].v_out;
                         self.iters += k as u64; self.steps += 1; if k > self.itmax { self.itmax = k; } if k >= 1000 { self.fails += 1; }
                         self.dn[c][self.dnp] = y; self.dn[c][self.dnp + nt] = y; }
+                    if ringing { self.psu.k = RECTS[self.cfg.rect] / ((1.0 - x[4]) * (1.0 - x[4])); }
                     self.psu.step(dt, load);
                     let q = &self.ch[0]; self.acc[0] += q.v[3]; self.acc[1] += q.i[3]; self.acc[2] += q.v[3] * q.i[3]; self.acc[3] += q.v_out * q.v_out; self.acc[4] += vb; self.acc[5] += self.psu.i_rect; self.accn += 1.0;
                     if q.v_out.abs() > self.pk { self.pk = q.v_out.abs(); }
@@ -325,13 +373,13 @@ impl Amp {
                 unsafe { OUT[c][s] = o as f32; }
             }
             self.dp = (self.dp + 1) % TAPS; self.sn = (self.sn + 1) % SCOPE;
-            if self.phase == Phase::Run { self.pw += ke * (pw - self.pw); self.pd += ke * (pd - self.pd); if self.pd > 1e-6 && self.pw > 1e-9 { let t = (self.pd / self.pw).sqrt().clamp(0.2, 8.0); self.match_ += km * (t - self.match_); } }
+            if self.phase == Phase::Run && !ringing { self.pw += ke * (pw - self.pw); self.pd += ke * (pd - self.pd); if self.pd > 1e-6 && self.pw > 1e-9 { let t = (self.pd / self.pw).sqrt().clamp(0.2, 8.0); self.match_ += km * (t - self.match_); } }
         }
     }
 }
 
 fn amp() -> &'static mut Amp { unsafe { AMP.as_mut().unwrap() } }
-#[no_mangle] pub extern "C" fn init(fs: f64, min_fs: f64) { unsafe { AMP = Some(Amp::new(fs, min_fs)); } amp().begin_settle(); }
+#[no_mangle] pub extern "C" fn init(fs: f64, min_fs: f64) { unsafe { AMP = Some(Amp::new(fs, min_fs)); } amp().tune(); amp().begin_settle(); }
 #[no_mangle] pub extern "C" fn in_ptr(c: usize) -> *mut f32 { unsafe { IN[c].as_mut_ptr() } }
 #[no_mangle] pub extern "C" fn out_ptr(c: usize) -> *mut f32 { unsafe { OUT[c].as_mut_ptr() } }
 #[no_mangle] pub extern "C" fn trace_ptr() -> *const f32 { unsafe { TR.as_ptr() } }
@@ -339,10 +387,15 @@ fn amp() -> &'static mut Amp { unsafe { AMP.as_mut().unwrap() } }
 #[no_mangle] pub extern "C" fn process(n: usize) { amp().process(n.min(1024)); }
 #[no_mangle] pub extern "C" fn set_config(drv: usize, pow: usize, rect: usize, load: usize, auto_: u32) {
     let a = amp(); let c = Config { drv: drv.min(2), pow: pow.min(4), rect: rect.min(2), load: load.min(1), auto_: auto_ != 0 };
-    if c == a.next { return; } a.next = c;
+    if c == a.next { return; } a.next = c; a.tune();
     match a.phase { Phase::Run | Phase::FadeIn => a.phase = Phase::FadeOut, Phase::FadeOut => {} _ => a.begin_settle() }
 }
 #[no_mangle] pub extern "C" fn set_params(watts: f64, volume: f64, bypass: f64) { let a = amp(); a.watts = watts.clamp(0.01, 200.0); a.vol_t = volume.clamp(0.0, 1.0); a.bypass_t = bypass.clamp(0.0, 1.0); a.set_vin(); }
+/// Tap a tube (slot 0 driver, 1 power, 2 rectifier; side 0 left, 1 right) or the chassis (slot 3). Strength 1 is a firm tap.
+#[no_mangle] pub extern "C" fn tap(slot: usize, side: usize, strength: f64) {
+    let a = amp(); let s = strength.clamp(0.0, 1.5); let hit = match slot { 0 => side.min(1), 1 => 2 + side.min(1), 2 => 4, _ => 9 };
+    for i in 0..5 { a.body[i].tap(if i == hit { s } else if hit == 9 { s * 0.4 } else { s * CHASSIS }); }
+}
 #[no_mangle] pub extern "C" fn set_vsec(v: f64) { amp().vsec_ref = v; }
 /// Write out the measurements and reset the accumulators
 #[no_mangle] pub extern "C" fn telemetry() -> *const f32 {

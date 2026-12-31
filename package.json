@@ -8,7 +8,7 @@
     "start": "npx --yes serve site",
     "build": "./build.sh",
     "deploy": "npx --yes wrangler deploy",
-    "test": "node test/combinations.mjs && node test/overload.mjs",
+    "test": "node test/combinations.mjs && node test/overload.mjs && node test/tap.mjs",
     "test:quality": "node test/quality.mjs"
   }
 }

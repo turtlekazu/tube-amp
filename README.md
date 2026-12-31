@@ -11,7 +11,7 @@ A web app that solves the circuit of a single-ended tube amplifier in real time 
 ```bash
 npm start        # just serves site/; the compiled WASM is included
 npm run build    # dsp/lib.rs -> site/amp.wasm (needs: rustup target add wasm32-unknown-unknown)
-npm test         # every tube combination, plus overload tests
+npm test         # every tube combination, overload and tap tests
 ```
 
 It must be served over HTTP; `file://` does not work.
@@ -41,13 +41,19 @@ Both channels share one power supply (rectifier tube + C-L-C filter).
 
 The circuit is written with nodal analysis and its linear part is reduced ahead of time. Only the four tube ports (grid and plate of the driver and the power tube) are solved per sample, with Newton's method. When that does not converge, the solver walks from the previous solution to the new conditions in small steps. Tubes use the Koren model; pentodes are fitted to their triode-connected behaviour.
 
+## Tapping the tubes
+
+Click a tube, or the chassis, to tap it. No sample or effect is played: each tube's electrodes are three damped resonators (`Body` in `dsp/lib.rs`), and their displacement changes the gain factor and perveance of the tube while the circuit is being solved. A small share of every tap reaches the other tubes through the chassis.
+
+The first two 300B resonances sit in ranges published by J.C. Verdier in [Kinky Triodes](http://www.jcverdier.com/ADSL/kin300EN.html): 150-200 Hz for the filament, 500-700 Hz for the grid. All other frequencies, and all sizes and decay times, are estimates.
+
 ## Evidence and limits
 
 - The 300B was checked against 36 conditions in Western Electric's performance table (mean difference in 2nd harmonic: 0.6 dB).
 - The 252A was fitted to static data only, then checked against 21 official distortion figures (2nd harmonic 1.4 dB, 3rd 1.0 dB). The figures were read automatically and have not been checked against the original document.
 - The voltage drop of the 274B is an estimate based on the similar 5R4-G.
 - With the speaker load, the 300B and 252A differ little in distortion. Differences are clearer into the 8 ohm resistor.
-- Not modelled: variation between tubes and brands, ageing, microphonics, magnetic saturation of the transformer.
+- Not modelled: variation between tubes and brands, ageing, vibration from the speaker reaching the tubes, magnetic saturation of the transformer.
 - Not yet compared by ear with real hardware. Playback has been confirmed in Chromium and in Safari on macOS; phones are untested.
 
 ## License

@@ -6,7 +6,7 @@ class Amp extends AudioWorkletProcessor {
     this.x = new WebAssembly.Instance(module, {}).exports;
     this.x.init(sampleRate, minFs);
     this.busy = 0; this.frames = 0; this.n = 0; this.load = 0;
-    this.port.onmessage = (e) => this.set(e.data);
+    this.port.onmessage = (e) => e.data.tap ? this.x.tap(...e.data.tap) : this.set(e.data);
     this.set(state);
   }
   set(s) {

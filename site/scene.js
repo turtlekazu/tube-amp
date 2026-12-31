@@ -88,16 +88,16 @@ export function createScene(canvas, on) {
 
   const amp = new T.Group(); S.add(amp); const add = (o, sh = true) => { o.castShadow = sh; o.receiveShadow = true; amp.add(o); return o; };
   const W = 42, D = 27, Y = 6.6; // height of the top plate
-  add(mesh(new RoundedBoxGeometry(W - .8, 4.4, D - .8, 5, .7), std(0x2a2a2d, .5, .25), 0, 3.4, 0));
-  add(mesh(new RoundedBoxGeometry(W, 1.5, D, 6, .55), std(0x56575a, .5, .45), 0, Y - .75, 0));
+  const body = add(mesh(new RoundedBoxGeometry(W - .8, 4.4, D - .8, 5, .7), std(0x2a2a2d, .5, .25), 0, 3.4, 0));
+  const deck = add(mesh(new RoundedBoxGeometry(W, 1.5, D, 6, .55), std(0x56575a, .5, .45), 0, Y - .75, 0));
   for (const x of [-17, 17]) for (const z of [-10, 10]) add(mesh(new T.CylinderGeometry(1.7, 1.9, 1.3, 32), std(0x0a0a0a, .8), x, .65, z));
-  const can = (w, h, d, x, z) => { add(mesh(new RoundedBoxGeometry(w, h, d, 6, .7), std(0x2c2c2f, .45, .35), x, Y + h / 2, z)); add(mesh(new RoundedBoxGeometry(w - 1.4, .12, d - 1.4, 3, .05), std(0x3a3a3d, .5, .4), x, Y + h + .02, z)); };
+  const cans = [], can = (w, h, d, x, z) => { cans.push(add(mesh(new RoundedBoxGeometry(w, h, d, 6, .7), std(0x2c2c2f, .45, .35), x, Y + h / 2, z))); add(mesh(new RoundedBoxGeometry(w - 1.4, .12, d - 1.4, 3, .05), std(0x3a3a3d, .5, .4), x, Y + h + .02, z)); };
   can(11, 9.4, 9.2, 0, -7.6); can(9.6, 8.2, 8.6, -14, -7.8); can(9.6, 8.2, 8.6, 14, -7.8);
   const seat = (x, z, R) => { add(mesh(new T.CylinderGeometry(R, R, .16, 48), std(0x9b9c9e, .25, .95), x, Y + .06, z)); add(mesh(new T.CylinderGeometry(R * .86, R * .86, .3, 48), std(0x0c0c0d, .6), x, Y + .1, z)); };
   const SLOT = { pow: [[-13, 3.2], [13, 3.2]], rect: [[0, 2.4]], drv: [[-5.2, 8.6], [5.2, 8.6]] }; const scl = { pow: 1.0, rect: 1.0, drv: 1.12 };
   SLOT.pow.forEach(([x, z]) => seat(x, z, 2.9)); SLOT.rect.forEach(([x, z]) => seat(x, z, 2.5)); SLOT.drv.forEach(([x, z]) => seat(x, z, 1.75));
   // front: two knobs, bypass switch, pilot lamp
-  const pick = []; const knob = (name, x) => { const g = new T.Group(); g.position.set(x, 3.35, D / 2 - .35); g.rotation.x = Math.PI / 2; const a = mesh(new T.CylinderGeometry(1.55, 1.68, 1.9, 64), std(0x222224, .42, .3), 0, .95), c = mesh(new T.CylinderGeometry(1.42, 1.42, .1, 64), std(0x7d7c79, .35, .7), 0, 1.92), i = mesh(new T.BoxGeometry(.13, .06, .7), new T.MeshBasicMaterial({ color: 0xf2efe8 }), 0, 1.99, -.95); a.castShadow = true; g.add(a, c, i); amp.add(g); a.userData.hit = c.userData.hit = name; pick.push(a, c); return g; };
+  const pick = [body, deck, ...cans]; pick.forEach((o) => { o.userData.hit = 'chassis'; }); const knob = (name, x) => { const g = new T.Group(); g.position.set(x, 3.35, D / 2 - .35); g.rotation.x = Math.PI / 2; const a = mesh(new T.CylinderGeometry(1.55, 1.68, 1.9, 64), std(0x222224, .42, .3), 0, .95), c = mesh(new T.CylinderGeometry(1.42, 1.42, .1, 64), std(0x7d7c79, .35, .7), 0, 1.92), i = mesh(new T.BoxGeometry(.13, .06, .7), new T.MeshBasicMaterial({ color: 0xf2efe8 }), 0, 1.99, -.95); a.castShadow = true; g.add(a, c, i); amp.add(g); a.userData.hit = c.userData.hit = name; pick.push(a, c); return g; };
   const knobs = { watts: knob('watts', 11.6), volume: knob('volume', 16.4) };
   const sw = new T.Group(); sw.position.set(-11.4, 3.35, D / 2 - .4); { const a = mesh(new T.CylinderGeometry(.62, .62, .25, 32), std(0x8d8d8f, .3, .9), 0, 0, .1); a.rotation.x = Math.PI / 2; const h = new T.Group(), l = mesh(new T.CylinderGeometry(.17, .3, 1.7, 20), std(0xb9b9bb, .22, .95), 0, 0, .85); l.rotation.x = Math.PI / 2; h.add(l); sw.add(a, h); sw.userData.h = h; const hit = mesh(new T.BoxGeometry(2.6, 2.6, 2.2), new T.MeshBasicMaterial({ visible: false }), 0, 0, .8); hit.userData.hit = 'bypass'; sw.add(hit); pick.push(hit); amp.add(sw); }
   const led = mesh(new T.SphereGeometry(.2, 20, 14), new T.MeshBasicMaterial({ color: 0xffa040 }), -15.6, 3.35, D / 2 - .38); amp.add(led);
@@ -105,25 +105,31 @@ export function createScene(canvas, on) {
 
   const tubes = { pow: [], rect: [], drv: [] }, cur = {};
   function setTube(slot, shape, key) { if (cur[slot] === key) return; cur[slot] = key; tubes[slot].forEach((g) => { amp.remove(g); g.traverse((o) => { o.geometry?.dispose(); }); for (let i = pick.length; i--;) if (pick[i].userData.root === g) pick.splice(i, 1); });
-    tubes[slot] = SLOT[slot].map(([x, z]) => { const g = buildTube(shape); g.position.set(x, Y + .2, z); g.scale.setScalar(scl[slot]); g.traverse((o) => { if (o.userData.proxy) { o.userData.hit = slot; o.userData.root = g; pick.push(o); } }); amp.add(g); return g; }); r.shadowMap.needsUpdate = true; hop = { slot, t: performance.now() }; dirty = 2; }
+    tubes[slot] = SLOT[slot].map(([x, z], side) => { const g = buildTube(shape); g.position.set(x, Y + .2, z); g.scale.setScalar(scl[slot]); g.traverse((o) => { if (o.userData.proxy) { o.userData.hit = slot; o.userData.side = side; o.userData.root = g; pick.push(o); } }); amp.add(g); return g; }); r.shadowMap.needsUpdate = true; hop = { slot, t: performance.now() }; dirty = 2; }
   // camera
   const home = { az: -.2, el: .5, dist: 104 }, v = { ...home }, tgt = { ...home }, look = V(0, 8.3, 0); let hop = null, dirty = 2, shift = 0, side = 0, sideT = 0, heat = 0, vis = true;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches, ray = new T.Raycaster(), m2 = new T.Vector2(); let drag = null, hover = null;
-  const hit = (e) => { const b = canvas.getBoundingClientRect(); m2.set((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2); ray.setFromCamera(m2, cam); return ray.intersectObjects(pick, false)[0]?.object.userData.hit || null; };
-  canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, h: hit(e), az: tgt.az, el: tgt.el, moved: 0, last: e.clientY - e.clientX }; });
-  canvas.addEventListener('pointermove', (e) => { if (!drag) { const h = hit(e); if (h !== hover) { hover = h; canvas.style.cursor = h ? (h in knobs ? 'ns-resize' : 'pointer') : 'grab'; on.hover?.(h); } return; }
+  const hit = (e) => { const b = canvas.getBoundingClientRect(); m2.set((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2); ray.setFromCamera(m2, cam); at = ray.intersectObjects(pick, false)[0]; return at?.object.userData.hit || null; };
+  // Taps: the tube rocks on its socket (slowed down and enlarged so it can be seen), or the whole chassis nudges
+  let at = null; const rocks = new Map(); const REST = new T.Quaternion(), ax = V(0, 0, 0);
+  function rock(o, dir, size) { if (reduce) return; rocks.set(o, { t: performance.now(), dir, size: Math.min(1.6, size + (rocks.get(o)?.size || 0) * .3) }); dirty = 2; }
+  function tapped(slot, side, strength) { const d = V(-Math.sin(v.az), 0, -Math.cos(v.az)); if (slot === 'chassis') rock(amp, d, .12); else if (tubes[slot][side]) rock(tubes[slot][side], d, strength); }
+  canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); const h = hit(e); drag = { x: e.clientX, y: e.clientY, h, at, az: tgt.az, el: tgt.el, moved: 0, last: e.clientY - e.clientX }; });
+  canvas.addEventListener('pointermove', (e) => { if (!drag) { const h = hit(e); if (h !== hover) { hover = h; canvas.style.cursor = h && h !== 'chassis' ? (h in knobs ? 'ns-resize' : 'pointer') : 'grab'; on.hover?.(h); } return; }
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
     if (drag.h in knobs) { const q = e.clientY - e.clientX; on.knob(drag.h, (drag.last - q) / 220); drag.last = q; } else if (drag.moved > 4) { tgt.az = Math.max(-1.35, Math.min(1.35, drag.az - dx * .005)); tgt.el = Math.max(.06, Math.min(1.35, drag.el + dy * .005)); } });
-  const up = () => { if (drag && drag.moved < 5 && drag.h && !(drag.h in knobs)) on.click(drag.h); drag = null; }; canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', () => { drag = null; });
+  const up = () => { if (drag && drag.moved < 5 && drag.h && !(drag.h in knobs)) { const { h, at } = drag, u = at.object.userData;
+    if (h === 'chassis') { tapped(h); on.tap(h, 0, 1); } else if (u.root) { const y = (at.point.y - u.root.position.y) / (u.root.userData.height * u.root.scale.y), s = Math.max(.35, Math.min(1, .15 + .95 * y)); tapped(h, u.side, s); on.tap(h, u.side, s); } else on.click(h); } drag = null; }; canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', () => { drag = null; });
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); tgt.dist = Math.max(48, Math.min(home.dist * 1.6, tgt.dist * Math.exp(e.deltaY * .0011))); }, { passive: false });
   function size() { const w = innerWidth, h = innerHeight; r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.setSize(w, h, false); cam.aspect = w / h; const n = w < 760; shift = n ? -.17 : w < 1180 ? -.075 : -.035; home.dist = Math.max(104, 104 * (n ? 1.16 : 1.36) / cam.aspect); if (!size.done) { tgt.dist = v.dist = home.dist; size.done = 1; } dirty = 2; }
   addEventListener('resize', () => { size(); tgt.dist = home.dist; }); size();
   function frame() { requestAnimationFrame(frame); const k = reduce ? 1 : .12; let mv = 0; for (const q of ['az', 'el', 'dist']) { const d = tgt[q] - v[q]; mv += Math.abs(d) / (q === 'dist' ? 80 : 1); v[q] += d * k; }
     if (hop) { const t = Math.min(1, (performance.now() - hop.t) / 420), y = reduce ? 0 : 3.2 * (1 - t) ** 3; tubes[hop.slot].forEach((g) => { g.position.y = Y + .2 + y; }); r.shadowMap.needsUpdate = true; dirty = 2; if (t >= 1) hop = null; }
+    for (const [o, k] of rocks) { const t = (performance.now() - k.t) / 1000, e = Math.exp(-t * 6); if (e < .02) { o.quaternion.copy(REST); rocks.delete(o); } else { ax.set(k.dir.z, 0, -k.dir.x); o.quaternion.setFromAxisAngle(ax, .085 * k.size * e * Math.sin(t * 52)); } if (o !== amp) r.shadowMap.needsUpdate = true; dirty = 2; }
     { const d = sideT - side; if (Math.abs(d) > .3) { side += d * (reduce ? 1 : .14); dirty = 2; } } if (mv > 1e-4) dirty = 2; if (dirty <= 0) return; dirty--;
     cam.position.set(look.x + v.dist * Math.sin(v.az) * Math.cos(v.el), look.y + v.dist * Math.sin(v.el), look.z + v.dist * Math.cos(v.az) * Math.cos(v.el)); cam.lookAt(look); S.fog.near = v.dist - 4; S.fog.far = v.dist + 130; cam.setViewOffset(innerWidth, innerHeight, side, -shift * innerHeight, innerWidth, innerHeight); r.render(S, cam); }
   frame();
-  return { setTube, reset() { Object.assign(tgt, home); }, setSide(px) { sideT = px; dirty = 2; },
+  return { setTube, tapped, reset() { Object.assign(tgt, home); }, setSide(px) { sideT = px; dirty = 2; },
     setKnob(n, x) { const g = knobs[n], a = (.5 - x) * 4.7; if (g.userData.a !== a) { g.userData.a = a; g.rotation.set(Math.PI / 2, 0, 0); g.rotateY(a); dirty = 2; } },
     setBypass(b) { sw.userData.h.rotation.x = b ? .42 : -.42; led.material.color.set(b ? 0x4a4744 : 0xffa040); dirty = 2; },
     /** glow the plates red with the degree of overload, 0..1 */

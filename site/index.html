@@ -8,11 +8,11 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="gl" aria-label="3D view of the tube amplifier. Click a tube to swap it"></canvas>
+<canvas id="gl" aria-label="3D view of the tube amplifier. Click a tube to tap it"></canvas>
 <div id="vig"></div>
 
 <header id="intro">
-  <p>A physical simulation of a tube amplifier. Your music is played through the solved circuit. <button id="more" class="link">More</button></p>
+  <p>A physical simulation of a tube amplifier. Your music is played through the solved circuit. Tap a tube to hear it ring. <button id="more" class="link">More</button></p>
 </header>
 
 <nav id="topright">
@@ -56,7 +56,7 @@
 
 <aside id="picker" class="panel" hidden aria-label="Choose a tube">
   <header><h2></h2><button class="x" aria-label="Close">×</button></header>
-  <div id="list"></div><article id="card"></article>
+  <div id="list"></div><button id="tapBtn">Tap this tube</button><article id="card"></article>
 </aside>
 
 <aside id="tracks" class="panel" hidden aria-label="Choose music">
@@ -78,12 +78,14 @@
   </ul>
   <h3>Reading the graphs</h3>
   <p><b>Waveform</b> overlays the source and what you are hearing. The lower line is the difference between them, magnified three times. It is flat in bypass; with tubes it shows distortion as well as shifts in phase and frequency response. <b>Operating point</b> plots the voltage and current of the power tube. The circuit keeps running during bypass.</p>
+  <h3>Tapping the tubes</h3>
+  <p>No sound effect is played. A tap sets the electrodes swinging, which changes the spacing inside the tube and with it the current; the circuit does the rest. The upper part of the glass responds more. The driver tube rings loudest for its size, because everything after it amplifies it. A rectifier is hardly heard directly, since the power supply smooths it out: most of what you hear is the shake reaching the driver tubes. The 300B is tuned to published resonance ranges. Other pitches, and the loudness and decay of every tap, are estimates.</p>
   <h3>What is not modelled</h3>
-  <p>Variation between individual tubes and brands, ageing, microphonics and magnetic saturation of the transformer. This is a calculation of standard tubes as documented; it has not been compared by ear with real hardware.</p>
+  <p>Variation between individual tubes and brands, ageing, vibration from the speaker reaching the tubes and magnetic saturation of the transformer. This is a calculation of standard tubes as documented; it has not been compared by ear with real hardware.</p>
   <h3>Recordings</h3>
   <p>Performers, licences and sources appear when you pick a recording in the music list. The recordings are MP3 conversions and are not otherwise edited; only their peak levels are matched on playback.</p>
   <h3>Controls</h3>
-  <p>Click a tube to swap it and drag to turn the view. The knobs on the front right are drive and volume. Space plays and pauses, B switches to bypass. Your music is processed on this device only and is never uploaded.</p>
+  <p>Click a tube to tap it, or the chassis to knock on it; drag to turn the view. Swap tubes with Driver, Power and Rectifier at the bottom. The knobs on the front right are drive and volume. Space plays and pauses, B switches to bypass, T taps a tube. Your music is processed on this device only and is never uploaded.</p>
 </dialog>
 <div id="drop">Drop your music here</div>
 <div id="msg" role="alert"></div>

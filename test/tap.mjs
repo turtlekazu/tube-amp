@@ -1,0 +1,11 @@
+import {load,tel,run,settle} from './combinations.mjs';
+// Taps: loudness, pitch and decay per tube, silence afterwards, and no solver failures while hammering every tube over music
+const D=['ECC83','ECC82','6DJ8'],P=['300B','252A','2A3','EL34','KT88'],R=['GZ34','274B','5U4G'],zero=()=>0,db=v=>(20*Math.log10(v+1e-12)).toFixed(0);
+const pk=(o,a=0,b=o.length)=>{let m=0;for(let i=a;i<b;i++)m=Math.max(m,Math.abs(o[i]));return m};
+const pitch=o=>{let best=0,f=0;for(let q=100;q<6000;q+=5){let a=0,b=0;for(let i=0;i<9600;i++){a+=o[i]*Math.cos(2*Math.PI*q*i/48000);b+=o[i]*Math.sin(2*Math.PI*q*i/48000)}const m=Math.hypot(a,b);if(m>best){best=m;f=q}}return f};
+let bad=0;const check=(ok,t)=>{if(!ok){bad++;console.log('NG',t)}};
+const one=async(name,cfg,slot,side)=>{const x=await load();x.set_config(...cfg);x.set_params(3,1,0);settle(x);const n=run(x,zero,24000);x.tap(slot,side,1);const o=run(x,zero,144000);const l=o,q=pk(n);console.log(name.padEnd(8),'floor',db(q),'peak',db(pk(o)),'dB | after 0.5 s',db(pk(o,24000,28800)),'| after 2.5 s',db(pk(o,120000)),'| pitch',pitch(l),'Hz | largest step',(()=>{let m=0;for(let i=1;i<o.length;i++)m=Math.max(m,Math.abs(o[i]-o[i-1]));return m.toFixed(3)})());check(tel(x)[11]===0,name+' failures');check(pk(o)<1,name+' too loud');check(pk(o,132000)<3e-3+2*q,name+' does not die away')};
+for(let d=0;d<3;d++)await one(D[d],[d,0,1,0,1],0,0);for(let p=0;p<5;p++)await one(P[p],[0,p,1,0,1],1,0);for(let r=0;r<3;r++)await one(R[r],[0,0,r,0,1],2,0);await one('chassis',[0,0,1,0,1],3,0);
+let n=0;for(const auto of[1,0])for(let p=0;p<5;p++)for(let d=0;d<3;d++)for(const w of[1,15,100]){const x=await load();x.set_config(d,p,p%3,0,auto);x.set_params(w,.8,0);settle(x);tel(x);for(let k=0;k<40;k++){x.tap(k%4,k&1,1.5);const o=run(x,i=>.8*Math.sin(i*.03)+.2*Math.sin(i*.9),1024);if(o.some(v=>!isFinite(v)))bad++}n++;check(tel(x)[11]===0,`hammering ${auto} ${P[p]} ${D[d]} ${w} W`)}
+{const f=async t=>{const x=await load();x.set_params(3,1,0);settle(x);run(x,i=>.4*Math.sin(i*.05),48000*4);if(t)x.tap(0,0,1);run(x,i=>.4*Math.sin(i*.05),48000*3);return tel(x)[9]},a=await f(0),b=await f(1);console.log('loudness match without / with a tap',a.toFixed(4),b.toFixed(4));check(Math.abs(a/b-1)<.02,'match moved')}
+console.log('hammered',n,'conditions, problems',bad);process.exitCode=bad?1:0;
