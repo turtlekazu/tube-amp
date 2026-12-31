@@ -18,7 +18,7 @@ It must be served over HTTP; `file://` does not work.
 
 ## Deploying
 
-The site is fully static. `wrangler.jsonc` serves `site/` from Cloudflare Workers static assets: `npx wrangler deploy`, or connect the repository in the Cloudflare dashboard (no build command).
+The site is fully static. `wrangler.jsonc` serves `site/` from Cloudflare Workers static assets: `npm ci && npm run deploy`, or connect the repository in the Cloudflare dashboard (no build command). Security headers are in `site/_headers`.
 
 ## Signal path
 

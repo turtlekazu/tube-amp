@@ -5,10 +5,16 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "start": "npx --yes serve site",
+    "start": "npx --yes serve@14.2.8 site",
     "build": "./build.sh",
-    "deploy": "npx --yes wrangler deploy",
+    "deploy": "wrangler deploy",
     "test": "node test/combinations.mjs && node test/overload.mjs && node test/tap.mjs",
     "test:quality": "node test/quality.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  },
+  "overrides": {
+    "ws": "8.23.4"
   }
 }
