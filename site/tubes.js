@@ -17,6 +17,8 @@ export const RECTS = [
   { id: '274B', name: '274B', sub: 'Western Electric', kind: 'Directly heated rectifier', shape: '274b', basis: 'est', note: 'The natural partner for a 300B. Its voltage drop is the largest of the three.', facts: [['Voltage drop', 'about 62 V (at 225 mA, estimate)']], src: 'No voltage drop figure for the 274B was available, so this uses the value of the similar 5R4-G, which is listed as a replacement.' },
   { id: '5U4G', name: '5U4G', sub: 'RCA', kind: 'Directly heated rectifier', shape: '5u4g', basis: 'ok', note: 'The standard rectifier in American amplifiers. It sits between the GZ34 and the 274B.', facts: [['Voltage drop', '44 V (at 225 mA)']], src: 'Derived from the voltage drop in the RCA receiving tube manual (figure listed for the 5U4-GB).' },
 ];
+/** Heater time constants [s]: warming, cooling. Shortened from real tubes; must match DIRECT and INDIRECT in dsp/lib.rs */
+export const HEAT = (t) => t.kind.startsWith('Directly') ? [0.35, 3] : [1.2, 4.5];
 const sp = (x) => x > 35 ? x : Math.log1p(Math.exp(x));
 /** Plate current of the Koren model [mA] */
 export function plateMa([mu, ex, kg, kp, kvb], vg, vp) {

@@ -1,17 +1,17 @@
-import { DRIVERS, POWERS, RECTS, plateMa } from './tubes.js';
+import { DRIVERS, POWERS, RECTS, HEAT, plateMa } from './tubes.js';
 import { createScene } from './scene.js';
 import { MAKE } from './demo.js';
 import { TRACKS } from './tracks.js';
 
 const $ = (s) => document.querySelector(s), SETS = { drv: DRIVERS, pow: POWERS, rect: RECTS }, NAMES = { drv: 'Driver tube', pow: 'Power tube', rect: 'Rectifier' };
-const S = { drv: 0, pow: 0, rect: 1, load: 0, auto: true, watts: 3, volume: 0.75, bypass: false, rate: 0, view: 'wave' };
-try { const o = JSON.parse(localStorage.getItem('tubeamp') || '{}'); for (const k in S) if (typeof o[k] === typeof S[k]) S[k] = o[k]; S.bypass = false; for (const k in SETS) if (!SETS[k][S[k]]) S[k] = 0; } catch { /* nothing saved */ }
+const S = { drv: 0, pow: 0, rect: 1, load: 0, auto: true, watts: 3, volume: 0.75, bypass: false, power: false, rate: 0, view: 'wave' };
+try { const o = JSON.parse(localStorage.getItem('tubeamp') || '{}'); for (const k in S) if (typeof o[k] === typeof S[k]) S[k] = o[k]; S.bypass = S.power = false; for (const k in SETS) if (!SETS[k][S[k]]) S[k] = 0; } catch { /* nothing saved */ }
 const say = (t) => { $('#msg').textContent = t; clearTimeout(say.t); if (t) say.t = setTimeout(() => say(''), 7000); };
 
 // ---- 3D ----
 let scene = null;
 try {
-  scene = createScene($('#gl'), { click: () => set({ bypass: !S.bypass }), tap: (s, side, k) => { tap(s, side, k); if (s !== 'chassis' && s !== slot) openPicker(s); }, // a tap also shows that tube's list; tapping the same kind again only taps
+  scene = createScene($('#gl'), { click: () => power(!S.power), tap: (s, side, k) => { tap(s, side, k); if (s !== 'chassis' && s !== slot) openPicker(s); }, // a tap also shows that tube's list; tapping the same kind again only taps
     knob: (n, x) => set(n === 'watts' ? { watts: fromW(x) } : { volume: x }) });
 } catch (e) { console.error(e); say('The 3D view could not start. Sound and controls still work.'); }
 
@@ -19,9 +19,10 @@ try {
 const audio = new Audio(); audio.loop = true; audio.preload = 'auto';
 let ctx, node, src, trim, trimDb = 0, last = null, trace = null, scope = null, starting = null;
 const wasm = fetch('amp.wasm').then((r) => { if (!r.ok) throw Error('amp.wasm'); return r.arrayBuffer(); }).then((b) => WebAssembly.compile(b)); wasm.catch(() => {});
-const state = () => ({ drv: S.drv, pow: S.pow, rect: S.rect, load: S.load, auto: S.auto, watts: S.watts, volume: S.volume ** 2, bypass: S.bypass });
+const state = () => ({ drv: S.drv, pow: S.pow, rect: S.rect, load: S.load, auto: S.auto, watts: S.watts, volume: S.volume ** 2, bypass: S.bypass, power: S.power });
+let warm = false; // the first engine starts from cold
 async function makeNode() {
-  const n = new AudioWorkletNode(ctx, 'tube-amp', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { module: await wasm, minFs: S.rate ? 176000 : 88000, state: state() } });
+  const n = new AudioWorkletNode(ctx, 'tube-amp', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { module: await wasm, minFs: S.rate ? 176000 : 88000, state: state(), cold: !warm || !S.power } }); warm = true;
   n.onprocessorerror = () => say('The audio engine stopped. Please reload the page.');
   n.port.onmessage = (e) => { if (n === node) { last = e.data; trace = e.data.trace; scope = e.data.scope; } };
   if (node) { trim.disconnect(); node.disconnect(); } node = n; trim.connect(n).connect(ctx.destination);
@@ -30,10 +31,20 @@ const start = () => starting ||= (async () => {
   ctx = new AudioContext({ latencyHint: 'playback' }); await ctx.audioWorklet.addModule('worklet.js');
   src = ctx.createMediaElementSource(audio); trim = ctx.createGain(); trim.gain.value = 10 ** (trimDb / 20); src.connect(trim); await makeNode();
 })().catch((e) => { starting = null; throw e; });
+/** Mains switch. The amplifier opens cold; play, or the first tap, switches it on */
+let woken = false, offAt = 0;
+async function power(on) {
+  clearTimeout(offAt); if (on) woken = true; $('#wake').hidden = woken; set({ power: on, bypass: false });
+  if (!on) { offAt = setTimeout(() => audio.pause(), 2500); return; } // the sound has died away by then
+  try { const p = start(); ctx?.resume(); await p; await ctx.resume(); } catch (e) { console.error(e); say('Sound could not start. Try another browser.'); }
+}
+/** Bypass switches the amp off and passes the source straight through; Tubes switches it back on */
+function bypass(on) { if (on === S.bypass && (on || S.power)) return; if (!on) return power(true); clearTimeout(offAt); woken = $('#wake').hidden = true; set({ bypass: true, power: false }); }
 /** Tap a tube or the chassis: the solver shakes the electrodes, and the sound is whatever the circuit makes of it */
 const TAP = { drv: 0, pow: 1, rect: 2, chassis: 3 };
 async function tap(s, side, strength) {
-  if (S.bypass) say('Bypass is on. Switch to Tubes to hear the tap.');
+  if (S.bypass) return say('Bypass switches the amp off. Press Tubes to hear the tap.');
+  if (!S.power) { if (woken) return say('The amp is off. Switch it on to hear the tap.'); say('Warming up. Tap again in a moment.'); return power(true); }
   try { const p = start(); ctx?.resume(); await p; await ctx.resume(); node.port.postMessage({ tap: [TAP[s], side, strength] }); }
   catch (e) { console.error(e); say('Sound could not start. Try another browser.'); }
 }
@@ -52,7 +63,7 @@ async function loadTrack(t) {
 let ownUrl = null; const dropOwn = () => { if (ownUrl) URL.revokeObjectURL(ownUrl); ownUrl = null; };
 async function choose(id) {
   const t = TRACKS.find((x) => x.id === id), me = ++job; start().catch(() => {}); ctx?.resume();
-  cur = id; $('#track').textContent = `${t.title} (loading)`; drawTracks(); audio.pause();
+  if (!S.power && !S.bypass) power(true); cur = id; $('#track').textContent = `${t.title} (loading)`; drawTracks(); audio.pause();
   try {
     const u = await loadTrack(t); if (me !== job) return; dropOwn(); audio.src = u; setTrim(t.gain); $('#track').textContent = t.title; ready = Promise.resolve();
     await start(); await ctx.resume(); await audio.play();
@@ -66,6 +77,7 @@ async function preload(id) {
 }
 let ready = preload(DEFAULT);
 async function toggle() {
+  if (!S.power && !S.bypass) power(true).catch(() => {});
   try { await ready; const p = audio.paused; if (p) { const s = start(); ctx?.resume(); await s; await ctx.resume(); await audio.play(); } else audio.pause(); }
   catch (e) { console.error(e); say(e.name === 'NotAllowedError' ? 'Ready. Press play.' : 'Playback could not start. Try another browser or another file format.'); }
 }
@@ -92,10 +104,10 @@ function set(o) {
 function side() { const open = !$('#picker').hidden || !$('#controls').hidden || !$('#tracks').hidden; const w = innerWidth; scene?.setSide(w < 760 ? 0 : (w < 1180 ? -Math.min(120, w * .1) : 0) + (open && w > 1000 ? 90 : 0)); }
 addEventListener('resize', side);
 function sync() {
-  for (const k in SETS) { const t = SETS[k][S[k]]; $(`#chain [data-slot=${k}] b`).textContent = t.name; scene?.setTube(k, t.shape, t.id); }
+  for (const k in SETS) { const t = SETS[k][S[k]]; $(`#chain [data-slot=${k}] b`).textContent = t.name; scene?.setTube(k, t.shape, t.id, HEAT(t)); }
   $('#watts').value = toW(S.watts) * 100; $('#wOut').textContent = `${S.watts.toFixed(S.watts < 10 ? 1 : 0)} W`; $('#volume').value = S.volume * 100; $('#vOut').textContent = Math.round(S.volume * 100); fillBar($('#watts')); fillBar($('#volume'));
-  scene?.setKnob('watts', toW(S.watts)); scene?.setKnob('volume', S.volume); scene?.setBypass(S.bypass);
-  const press = (id, v) => document.querySelectorAll(`#${id} button`).forEach((b) => b.setAttribute('aria-pressed', +b.dataset.v === v)); press('auto', +S.auto); press('load', S.load); press('rate', S.rate);
+  scene?.setKnob('watts', toW(S.watts)); scene?.setKnob('volume', S.volume); scene?.setPower(S.power);
+  const press = (id, v) => document.querySelectorAll(`#${id} button`).forEach((b) => b.setAttribute('aria-pressed', +b.dataset.v === v)); press('auto', +S.auto); press('power', +S.power); press('load', S.load); press('rate', S.rate);
   document.querySelectorAll('#ab button').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.b === +S.bypass));
   document.querySelectorAll('#view button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === S.view)); $('#stats').classList.toggle('idle', S.bypass); drawKey();
   $('#autoNote').textContent = S.auto ? 'Voltage, resistors, transformer and input are set to suit each tube. Best for comparing tubes.' : 'Only the tubes change, in a circuit built for ECC83, 300B and 274B. Heater voltage differences are ignored.';
@@ -121,20 +133,21 @@ function drawPicker() {
 }
 $('#play').onclick = toggle; $('#open').onclick = $('#track').onclick = () => showTracks($('#tracks').hidden); $('#own').onclick = () => $('#file').click(); $('#tracks .x').onclick = () => showTracks(false); $('#file').onchange = (e) => { openFile(e.target.files[0]); e.target.value = ''; };
 $('#watts').oninput = (e) => set({ watts: fromW(e.target.value / 100) }); $('#volume').oninput = (e) => set({ volume: e.target.value / 100 });
+$('#power').onclick = (e) => { if (e.target.dataset.v && !!+e.target.dataset.v !== S.power) power(!S.power); }; $('#wake').onclick = () => power(true);
 for (const [id, f] of [['auto', (v) => ({ auto: !!v })], ['load', (v) => ({ load: v })], ['rate', (v) => ({ rate: v })]]) $('#' + id).onclick = (e) => { if (e.target.dataset.v) set(f(+e.target.dataset.v)); };
 $('#view').onclick = (e) => { if (e.target.dataset.v) set({ view: e.target.dataset.v }); };
-$('#ab').onclick = (e) => { if (e.target.dataset.b) set({ bypass: e.target.dataset.b === '1' }); };
+$('#ab').onclick = (e) => { if (e.target.dataset.b) bypass(e.target.dataset.b === '1'); };
 document.querySelectorAll('#chain button').forEach((b) => b.onclick = () => openPicker(b.dataset.slot)); $('#picker .x').onclick = closePicker; $('#tapBtn').onclick = () => tapFrom(slot);
 $('#ctlBtn').onclick = () => { const c = $('#controls'); c.hidden = !c.hidden; $('#ctlBtn').setAttribute('aria-expanded', !c.hidden); if (!c.hidden) { showTracks(false); closePicker(); } side(); };
 $('#reset').onclick = () => scene?.reset(); $('#more').onclick = () => $('#about').showModal(); $('#about .x').onclick = () => $('#about').close(); $('#about').onclick = (e) => { if (e.target === $('#about')) $('#about').close(); };
-addEventListener('keydown', (e) => { if (e.target.closest?.('button,input,dialog') && e.code === 'Space') return; if (e.code === 'Space') { e.preventDefault(); toggle(); } else if (e.key === 't' && !e.metaKey && !e.ctrlKey) tapFrom(slot || 'drv'); else if (e.key === 'b' && !e.metaKey && !e.ctrlKey) set({ bypass: !S.bypass }); else if (e.key === 'Escape') { closePicker(); showTracks(false); $('#controls').hidden = true; side(); } });
+addEventListener('keydown', (e) => { if (e.target.closest?.('button,input,dialog') && e.code === 'Space') return; if (e.code === 'Space') { e.preventDefault(); toggle(); } else if (e.key === 't' && !e.metaKey && !e.ctrlKey) tapFrom(slot || 'drv'); else if (e.key === 'p' && !e.metaKey && !e.ctrlKey) power(!S.power); else if (e.key === 'b' && !e.metaKey && !e.ctrlKey) bypass(!S.bypass); else if (e.key === 'Escape') { closePicker(); showTracks(false); $('#controls').hidden = true; side(); } });
 let dn = 0; addEventListener('dragenter', (e) => { e.preventDefault(); dn++; document.body.classList.add('dragging'); }); addEventListener('dragover', (e) => e.preventDefault()); addEventListener('dragleave', () => { if (--dn <= 0) { dn = 0; document.body.classList.remove('dragging'); } }); addEventListener('drop', (e) => { e.preventDefault(); dn = 0; document.body.classList.remove('dragging'); openFile(e.dataTransfer.files[0]); });
 
 // ---- measurement panel: waveforms, plate curves, operating point ----
 const cv = $('#curve'), g = cv.getContext('2d'); let base = null;
 const ROWS = ['B+', 'Plate', 'Current', 'Dissipation', 'Avg output', 'Peak output', 'Grid', 'Gain', 'Max input', 'DSP load'], dd = ROWS.map((n) => { const d = el('div'), v = el('dd', '', '–'); d.append(el('dt', '', n), v); $('#rows').append(d); return v; });
 function drawKey() {
-  const k = $('#key'); if (S.view !== 'wave') { k.textContent = S.bypass ? 'Bypassed. The circuit is still running.' : ''; return; }
+  const k = $('#key'); if (S.view !== 'wave') { k.textContent = S.bypass ? 'Bypassed. The amplifier is off.' : ''; return; }
   k.replaceChildren(...[['#b9b5ae', 'Source'], ['#ffb05a', S.bypass ? 'Bypass' : 'Tubes'], ['#e07b6a', 'Difference ×3']].map(([c, t]) => { const s = el('span'), i = el('i'); i.style.setProperty('--c', c); s.append(i, t); return s; }));
 }
 let amp0 = 0.05;
@@ -170,7 +183,7 @@ let sm = null, slow = 0, tick = 0, peak = 0;
 function ui() {
   requestAnimationFrame(ui); if (++tick % 2) return; if (S.view === 'wave') drawWave(); else drawCurve(); if (!last) return; const t = last.tel; if (!t[14]) return;
   peak = Math.max(t[6], peak * .985); sm = sm && sm.length ? sm.map((v, i) => v + .15 * (t[i] - v)) : Array.from(t); if (tick % 12) return;
-  let vg = 0; for (let i = 0; i < 1536; i += 3) vg += trace[i] / 512; const P = POWERS[S.pow], f = [`${sm[4].toFixed(0)} V`, `${sm[0].toFixed(0)} V`, `${sm[1].toFixed(0)} mA`, `${sm[2].toFixed(1)} W`, `${sm[3].toFixed(2)} W`, `${(peak * peak / 8).toFixed(1)} W`, `${vg.toFixed(0)} V`, `× ${sm[7].toFixed(1)}`, `${sm[8].toFixed(2)} V`, `${(last.load * 100).toFixed(0)} %`]; f.forEach((v, i) => { dd[i].textContent = v; });
+  let vg = 0; for (let i = 0; i < 1536; i += 3) vg += trace[i] / 512; const P = POWERS[S.pow], f = [`${sm[4].toFixed(0)} V`, `${sm[0].toFixed(0)} V`, `${sm[1].toFixed(0)} mA`, `${sm[2].toFixed(1)} W`, `${sm[3].toFixed(2)} W`, `${(peak * peak / 8).toFixed(1)} W`, `${vg.toFixed(0)} V`, `× ${sm[7].toFixed(1)}`, `${sm[8].toFixed(2)} V`, `${(last.load * 100).toFixed(0)} %`]; f.forEach((v, i) => { dd[i].textContent = v.replace(/^-(0(\.0+)? )/, '$1'); });
   const over = sm[2] / P.pmax; scene?.setHeat(Math.max(0, Math.min(1, (over - 1.06) * 3))); slow = last.load > .85 ? slow + 1 : 0;
   $('#warn').textContent = over > 1.06 ? `Plate dissipation exceeds the ${P.pmax} W rating` : slow > 10 ? 'The engine cannot keep up. Switch back to Standard 96 kHz.' : '';
 }

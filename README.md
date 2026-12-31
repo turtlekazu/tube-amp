@@ -11,7 +11,7 @@ A web app that solves the circuit of a single-ended tube amplifier in real time 
 ```bash
 npm start        # just serves site/; the compiled WASM is included
 npm run build    # dsp/lib.rs -> site/amp.wasm (needs: rustup target add wasm32-unknown-unknown)
-npm test         # every tube combination, overload and tap tests
+npm test         # every tube combination, overload, power switch and tap tests
 ```
 
 It must be served over HTTP; `file://` does not work.
@@ -40,6 +40,10 @@ Both channels share one power supply (rectifier tube + C-L-C filter).
 ## How it is solved
 
 The circuit is written with nodal analysis and its linear part is reduced ahead of time. Only the four tube ports (grid and plate of the driver and the power tube) are solved per sample, with Newton's method. When that does not converge, the solver walks from the previous solution to the new conditions in small steps. Tubes use the Koren model; pentodes are fitted to their triode-connected behaviour.
+
+## Power switch
+
+The amplifier opens cold and switches on with Play, the first tap or the lever on the front. Bypass switches it off and passes the source straight through. Each heater has a temperature (`heat` in `dsp/lib.rs`) that sets how much of the cathode's emission is available, and the supply charges from zero through the rectifier, so the sound rises and dies away by itself. Reduced emission is modelled as lower perveance. Warm-up is shortened to a few seconds; the time constants are estimates.
 
 ## Tapping the tubes
 

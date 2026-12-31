@@ -61,7 +61,10 @@
 
 <footer id="corner"><button id="reset" class="text">Reset view</button><a class="text" href="https://github.com/turtlekazu/tube-amp" target="_blank" rel="noopener">Source</a></footer>
 
+<button id="wake">Power on</button>
+
 <aside id="controls" class="panel" hidden>
+  <fieldset id="power"><legend>Power</legend><button data-v="1">On</button><button data-v="0">Off</button></fieldset>
   <label>Drive<output id="wOut" class="mono"></output><input id="watts" type="range" min="0" max="100" step="1"></label>
   <p>Output power aimed for at the loudest peaks. Higher means more distortion.</p>
   <label>Volume<output id="vOut" class="mono"></output><input id="volume" type="range" min="0" max="100" step="1"></label>
@@ -88,13 +91,15 @@
   <p>There are no tone effects. The equations of the driver tube, power tube, transformer, rectifier, power supply and speaker are solved about 100,000 times a second, and you hear the voltage at the speaker terminals.</p>
   <h3>What to listen for</h3>
   <ul>
-    <li><b>Bypass</b> is the source without the circuit. Loudness is matched automatically.</li>
+    <li><b>Bypass</b> switches the amplifier off and plays the source directly. <b>Tubes</b> switches it back on, so the sound returns as the tubes warm. Loudness is matched automatically.</li>
     <li>Raise <b>Drive</b> to make the distortion easier to hear.</li>
     <li>Set <b>Load</b> to the 8 Ω resistor to remove the bass and treble lift caused by the speaker. Differences in distortion between power tubes are also clearer there.</li>
     <li><b>Rectifiers</b> differ very little with the matched circuit. Choose Drop-in to see their voltages diverge.</li>
   </ul>
   <h3>Reading the graphs</h3>
-  <p><b>Waveform</b> overlays the source and what you are hearing. The lower line is the difference between them, magnified three times. It is flat in bypass; with tubes it shows distortion as well as shifts in phase and frequency response. <b>Operating point</b> plots the voltage and current of the power tube. The circuit keeps running during bypass.</p>
+  <p><b>Waveform</b> overlays the source and what you are hearing. The lower line is the difference between them, magnified three times. It is flat in bypass; with tubes it shows distortion as well as shifts in phase and frequency response. <b>Operating point</b> plots the voltage and current of the power tube.</p>
+  <h3>Switching on and off</h3>
+  <p>The amplifier opens cold. As the heaters warm, the cathodes begin to emit electrons, the rectifier charges the supply, and the sound rises out of the silence; the circuit is solved all the way. Switched off, it plays on for a moment from what is left in the capacitors and the hot cathodes. Tubes with a directly heated filament, such as the 300B, light up first. Real small tubes take ten to thirty seconds, so the wait is shortened to a few seconds here. The times are estimates.</p>
   <h3>Tapping the tubes</h3>
   <p>No sound effect is played. A tap sets the electrodes swinging, which changes the spacing inside the tube and with it the current; the circuit does the rest. The upper part of the glass responds more. The driver tube rings loudest for its size, because everything after it amplifies it. A rectifier is hardly heard directly, since the power supply smooths it out: most of what you hear is the shake reaching the driver tubes. The 300B is tuned to published resonance ranges. Other pitches, and the loudness and decay of every tap, are estimates.</p>
   <h3>What is not modelled</h3>
@@ -102,7 +107,7 @@
   <h3>Recordings</h3>
   <p>Performers, licences and sources appear when you pick a recording in the music list. The recordings are MP3 conversions and are not otherwise edited; only their peak levels are matched on playback.</p>
   <h3>Controls</h3>
-  <p>Click a tube to tap it; its list opens so you can swap it, and you can keep tapping while it is open. Click the chassis to knock on it, and drag to turn the view. Driver, Power and Rectifier at the bottom also open the lists. The knobs on the front right are drive and volume; drag around one and its mark follows the pointer. Space plays and pauses, B switches to bypass, T taps a tube. Your music is processed on this device only and is never uploaded.</p>
+  <p>Click a tube to tap it; its list opens so you can swap it, and you can keep tapping while it is open. Click the chassis to knock on it, and drag to turn the view. Driver, Power and Rectifier at the bottom also open the lists. The lever on the front is the power switch. The knobs are drive and volume; drag around one and its mark follows the pointer. Space plays and pauses, B turns bypass on and off, P is the power switch, T taps a tube. Your music is processed on this device only and is never uploaded.</p>
 </dialog>
 <div id="drop">Drop your music here</div>
 <div id="msg" role="alert"></div>

@@ -60,6 +60,13 @@ const RECT_MODES: [Modes; 3] = [
 /// Share of a tap that reaches the other tubes through the chassis
 const CHASSIS: f64 = 0.06;
 
+/// Heater time constants [s]: (warming, cooling). Shortened about five to ten times from real tubes, keeping the order:
+/// directly heated filaments are quick, indirectly heated cathodes slow. **Must match HEAT in site/tubes.js**
+const DIRECT: (f64, f64) = (0.35, 3.0);
+const INDIRECT: (f64, f64) = (1.2, 4.5);
+/// Usable emission, 0..1, for a relative heater temperature: rises steeply (Richardson), then the space charge takes over
+fn emission(h: f64) -> f64 { let f = |h: f64| { let x = 3.0 * (9.0 * (1.0 - 1.0 / h)).exp(); x / (1.0 + x.powi(4)).sqrt().sqrt() }; (f(h.max(0.05)) / f(1.0)).clamp(1e-5, 1.0) }
+
 /// Electrodes of one tube as three damped resonators
 #[derive(Clone, Copy)]
 struct Body { z: [[f64; 2]; 3], rot: [[f64; 2]; 3], a: [f64; 3], on: bool }
@@ -83,6 +90,8 @@ const FIXED_VSEC: f64 = 586.0;
 impl Tube {
     /// Coefficients with the grid moved by x towards the cathode: perveance goes with 1/d^2, and the gain factor rises as the grid leaves the plate
     #[inline] fn bent(&self, x: f64) -> Tube { Tube { mu: self.mu * (1.0 + 0.3 * x), kg: self.kg * (1.0 - x) * (1.0 - x), ..*self } }
+    /// A cathode that is not hot yet passes less current
+    #[inline] fn cool(&self, em: f64) -> Tube { Tube { kg: self.kg / em, ..*self } }
     /// (Ig, dIg/dVg, Ip, dIp/dVg, dIp/dVp)
     #[inline] fn eval(&self, vg: f64, vp: f64) -> (f64, f64, f64, f64, f64) {
         let (s, ds) = softplus((vg - 0.2) * 12.5);
@@ -255,6 +264,7 @@ impl Psu {
 
 struct Amp { fs: f64, os: usize, cfg: Config, next: Config, lin: Lin, lin_be: Lin, tubes: [Tube; 2], ch: [Chan; 2], psu: Psu,
     body: [Body; 5], // driver L/R, power L/R, rectifier
+    power: bool, cold: bool, heat: [f64; 3], calm: f64, // mains switch, start from cold, heater temperatures (driver, power, rectifier), seconds since warm
     phase: Phase, fade: f64, gain: f64, probe: (f64, f64, f64), vsec_ref: f64,
     fir: Vec<f64>, up: [[f64; 2 * TAPS]; 2], dn: [Vec<f64>; 2], dnp: usize, upp: usize, dly: [[f32; TAPS]; 2], dp: usize,
     watts: f64, vin: f64, vin_t: f64, bypass: f64, bypass_t: f64, volume: f64, vol_t: f64,
@@ -266,7 +276,7 @@ static mut AMP: Option<Amp> = None;
 static mut IN: [[f32; 1024]; 2] = [[0.0; 1024]; 2];
 static mut OUT: [[f32; 1024]; 2] = [[0.0; 1024]; 2];
 static mut TR: [f32; TRACE * 3] = [0.0; TRACE * 3];
-static mut TEL: [f32; 26] = [0.0; 26];
+static mut TEL: [f32; 30] = [0.0; 30];
 /// For the waveform view: left channel (input, what is heard), taken before the volume knob
 const SCOPE: usize = 1536;
 static mut SC: [f32; SCOPE * 2] = [0.0; SCOPE * 2];
@@ -285,7 +295,7 @@ impl Amp {
         let sum: f64 = fir.iter().sum(); for x in fir.iter_mut() { *x /= sum; }
         Amp { fs, os, cfg: c, next: c, lin: Lin::new(&net, fs * os as f64, false), lin_be: Lin::new(&net, SETTLE_FS, true), tubes: [DRIVERS[0].0, POWERS[0].0], ch: [Chan::new(); 2],
             psu: Psu { ph: 0.0, c1: 0.0, il: 0.0, vb: 0.0, vsec: FIXED_VSEC, k: RECTS[1], i_rect: 0.0, drop: 0.0 },
-            body: [Body::new(); 5], phase: Phase::Settle(0), fade: 0.0, gain: 8.0, probe: (0.0, 0.0, 0.0), vsec_ref: FIXED_VSEC, fir, up: [[0.0; 2 * TAPS]; 2], dn: [vec![0.0; 2 * n], vec![0.0; 2 * n]], dnp: 0, upp: 0, dly: [[0.0; TAPS]; 2], dp: 0,
+            body: [Body::new(); 5], power: true, cold: false, heat: [1.0; 3], calm: 9.0, phase: Phase::Settle(0), fade: 0.0, gain: 8.0, probe: (0.0, 0.0, 0.0), vsec_ref: FIXED_VSEC, fir, up: [[0.0; 2 * TAPS]; 2], dn: [vec![0.0; 2 * n], vec![0.0; 2 * n]], dnp: 0, upp: 0, dly: [[0.0; TAPS]; 2], dp: 0,
             watts: 3.0, vin: 0.0, vin_t: 0.0, bypass: 0.0, bypass_t: 0.0, volume: 0.0, vol_t: 0.8, lw: [0.0; 2], ld: [0.0; 2], pw: 1e-9, pd: 1e-9, match_: 1.0, dc: [[0.0; 2]; 2],
             sn: 0, tn: 0, tdiv: 0, iters: 0, steps: 0, itmax: 0, fails: 0, acc: [0.0; 6], accn: 0.0, pk: 0.0 }
     }
@@ -298,8 +308,11 @@ impl Amp {
         self.tubes = [DRIVERS[c.drv].0, POWERS[c.pow].0]; self.ch = [Chan::new(); 2];
         let b = if c.auto_ { POWERS[c.pow].1.b } else { POWERS[0].1.b };
         self.psu = Psu { ph: 0.0, c1: b, il: 0.1, vb: b, vsec: if c.auto_ { b * 1.25 } else { self.vsec_ref }, k: RECTS[c.rect], i_rect: 0.0, drop: 0.0 };
+        if self.power && !self.cold { self.heat = [1.0; 3]; } else { self.cold = true; }
         self.phase = Phase::Settle(0);
     }
+    /// The settled, hot amplifier only serves to set the supply and measure the gain; now empty every capacitor
+    fn chill(&mut self) { self.cold = false; self.heat = [0.0; 3]; self.calm = 0.0; self.ch = [Chan::new(); 2]; self.psu.c1 = 0.0; self.psu.vb = 0.0; self.psu.il = 0.0; self.dc = [[0.0; 2]; 2]; }
     fn settle(&mut self, mut n: u32, steps: u32) {
         let dt = 1.0 / SETTLE_FS; let target = POWERS[self.cfg.pow].1.b;
         for _ in 0..steps {
@@ -323,7 +336,7 @@ impl Amp {
         if n < total { self.phase = Phase::Probe(n); return; }
         self.gain = (2.0 / per as f64 * self.probe.0.hypot(self.probe.1) / 0.05).max(0.02);
         self.ch[1] = self.ch[0]; self.set_vin(); self.vin = self.vin_t; self.pw = 1e-9; self.pd = 1e-9; self.match_ = 1.0;
-        for b in self.dn.iter_mut() { b.fill(0.0); } self.dc = [[self.ch[0].v_out; 2]; 2]; self.phase = Phase::FadeIn;
+        for b in self.dn.iter_mut() { b.fill(0.0); } self.dc = [[self.ch[0].v_out; 2]; 2]; if self.cold { self.chill(); } self.phase = Phase::FadeIn;
     }
     /// Input level: the watts a 0 dBFS sine delivers into 8 ohms. Drop-in mode keeps the voltage of the reference amplifier (gain 7.93).
     fn set_vin(&mut self) { let g = if self.cfg.auto_ { self.gain } else { 7.93 }; self.vin_t = (2.0 * 8.0 * self.watts).sqrt() / g; }
@@ -334,6 +347,9 @@ impl Amp {
         let run = !matches!(self.phase, Phase::Settle(_) | Phase::Probe(_));
         // taps wait until the circuit is up; loudness matching pauses while electrodes ring, so a tap does not turn the music down
         let ringing = matches!(self.phase, Phase::Run | Phase::FadeOut) && self.body.iter().any(|b| b.on);
+        let steady = self.power && self.heat == [1.0; 3]; if steady { self.calm += n as f64 / self.fs; } else { self.calm = 0.0; }
+        let tau = [INDIRECT, if self.cfg.pow < 3 { DIRECT } else { INDIRECT }, if self.cfg.rect > 0 { DIRECT } else { INDIRECT }].map(|t| 1.0 - (-1.0 / (if self.power { t.0 } else { t.1 } * self.fs)).exp());
+        let vsec = self.psu.vsec; let mut em = [1.0; 3];
         let sm = 1.0 - (-1.0 / (0.02 * self.fs)).exp(); let kl = 1.0 - (-2.0 * PI * 120.0 / self.fs).exp(); let ke = 1.0 - (-1.0 / (2.5 * self.fs)).exp(); let km = 1.0 - (-1.0 / (0.4 * self.fs)).exp();
         for s in 0..n {
             self.vin += sm * (self.vin_t - self.vin); self.bypass += sm * (self.bypass_t - self.bypass); self.volume += sm * (self.vol_t - self.volume);
@@ -341,16 +357,18 @@ impl Amp {
             self.upp = if self.upp == 0 { TAPS - 1 } else { self.upp - 1 };
             for c in 0..2 { let v = x[c] as f64 + 1e-18; self.up[c][self.upp] = v; self.up[c][self.upp + TAPS] = v; }
             if run {
+                if !steady { let on = if self.power { 1.0 } else { 0.0 }; for i in 0..3 { let h = &mut self.heat[i]; *h += tau[i] * (on - *h); if self.power && *h > 0.9995 { *h = 1.0; } em[i] = emission(*h); }
+                    self.psu.vsec = vsec * on; self.psu.k = RECTS[self.cfg.rect] * em[2]; }
                 for p in 0..os {
                     let mut u = [0.0; 2];
                     for c in 0..2 { let h = &self.up[c][self.upp..self.upp + TAPS]; let mut a = 0.0; for t in 0..TAPS { a += self.fir[t * os + p] * h[t]; } u[c] = a * os as f64 * self.vin; }
                     let vb = self.psu.vb; let mut load = 0.0;
                     let mut x = [0.0; 5]; if ringing { for i in 0..5 { if self.body[i].on { x[i] = self.body[i].step(); } } }
                     self.dnp = if self.dnp == 0 { nt - 1 } else { self.dnp - 1 };
-                    for c in 0..2 { let k = if ringing { let t = [self.tubes[0].bent(x[c]), self.tubes[1].bent(x[2 + c])]; self.ch[c].step(&self.lin, &t, [vb, u[c]]) } else { self.ch[c].step(&self.lin, &self.tubes, [vb, u[c]]) }; load += self.ch[c].i_b; let y = self.ch[c].v_out;
+                    for c in 0..2 { let k = if ringing || !steady { let t = [self.tubes[0].bent(x[c]).cool(em[0]), self.tubes[1].bent(x[2 + c]).cool(em[1])]; self.ch[c].step(&self.lin, &t, [vb, u[c]]) } else { self.ch[c].step(&self.lin, &self.tubes, [vb, u[c]]) }; load += self.ch[c].i_b; let y = self.ch[c].v_out;
                         self.iters += k as u64; self.steps += 1; if k > self.itmax { self.itmax = k; } if k >= 1000 { self.fails += 1; }
                         self.dn[c][self.dnp] = y; self.dn[c][self.dnp + nt] = y; }
-                    if ringing { self.psu.k = RECTS[self.cfg.rect] / ((1.0 - x[4]) * (1.0 - x[4])); }
+                    if ringing { self.psu.k = RECTS[self.cfg.rect] * em[2] / ((1.0 - x[4]) * (1.0 - x[4])); }
                     self.psu.step(dt, load);
                     let q = &self.ch[0]; self.acc[0] += q.v[3]; self.acc[1] += q.i[3]; self.acc[2] += q.v[3] * q.i[3]; self.acc[3] += q.v_out * q.v_out; self.acc[4] += vb; self.acc[5] += self.psu.i_rect; self.accn += 1.0;
                     if q.v_out.abs() > self.pk { self.pk = q.v_out.abs(); }
@@ -372,8 +390,9 @@ impl Amp {
                 let a = o.abs(); let o = if a > 0.9 { o.signum() * (0.9 + 0.1 * ((a - 0.9) * 10.0).tanh()) } else { o };
                 unsafe { OUT[c][s] = o as f32; }
             }
+            self.psu.vsec = vsec;
             self.dp = (self.dp + 1) % TAPS; self.sn = (self.sn + 1) % SCOPE;
-            if self.phase == Phase::Run && !ringing { self.pw += ke * (pw - self.pw); self.pd += ke * (pd - self.pd); if self.pd > 1e-6 && self.pw > 1e-9 { let t = (self.pd / self.pw).sqrt().clamp(0.2, 8.0); self.match_ += km * (t - self.match_); } }
+            if self.phase == Phase::Run && !ringing && self.calm > 1.0 { self.pw += ke * (pw - self.pw); self.pd += ke * (pd - self.pd); if self.pd > 1e-6 && self.pw > 1e-9 { let t = (self.pd / self.pw).sqrt().clamp(0.2, 8.0); self.match_ += km * (t - self.match_); } }
         }
     }
 }
@@ -396,14 +415,16 @@ fn amp() -> &'static mut Amp { unsafe { AMP.as_mut().unwrap() } }
     let a = amp(); let s = strength.clamp(0.0, 1.5); let hit = match slot { 0 => side.min(1), 1 => 2 + side.min(1), 2 => 4, _ => 9 };
     for i in 0..5 { a.body[i].tap(if i == hit { s } else if hit == 9 { s * 0.4 } else { s * CHASSIS }); }
 }
+/// Mains switch. Switching off before the first block makes the amplifier start from cold
+#[no_mangle] pub extern "C" fn set_power(on: u32) { let a = amp(); a.power = on != 0; if !a.power && matches!(a.phase, Phase::Settle(_) | Phase::Probe(_)) { a.cold = true; } }
 #[no_mangle] pub extern "C" fn set_vsec(v: f64) { amp().vsec_ref = v; }
 /// Write out the measurements and reset the accumulators
 #[no_mangle] pub extern "C" fn telemetry() -> *const f32 {
     let a = amp(); let n = a.accn.max(1.0);
     let q = &a.ch[0];
     let t = [a.acc[0] / n, a.acc[1] / n * 1e3, a.acc[2] / n, a.acc[3] / n / 8.0, a.acc[4] / n, a.acc[5] / n * 1e3, a.pk, a.gain, a.vin, a.match_, a.itmax as f64, a.fails as f64,
-        a.iters as f64 / a.steps.max(1) as f64, a.tn as f64, if a.phase == Phase::Run { 1.0 } else { 0.0 }, a.psu.vsec, a.os as f64, q.v[2], q.v[1], q.i[1] * 1e3, a.volume, a.vin_t, a.fade, a.psu.drop, a.sn as f64, a.probe.0];
-    unsafe { for i in 0..26 { TEL[i] = t[i] as f32; } }
+        a.iters as f64 / a.steps.max(1) as f64, a.tn as f64, if a.phase == Phase::Run { 1.0 } else { 0.0 }, a.psu.vsec, a.os as f64, q.v[2], q.v[1], q.i[1] * 1e3, a.volume, a.vin_t, a.fade, a.psu.drop, a.sn as f64, a.probe.0, a.heat[0], a.heat[1], a.heat[2], if a.power { 1.0 } else { 0.0 }];
+    unsafe { for i in 0..30 { TEL[i] = t[i] as f32; } }
     a.acc = [0.0; 6]; a.accn = 0.0; a.pk = 0.0; a.itmax = 0; a.iters = 0; a.steps = 0;
     unsafe { TEL.as_ptr() }
 }

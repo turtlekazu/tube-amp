@@ -18,7 +18,6 @@ const GLASS = { // thin glass, more reflective towards the edges; the silver top
   }`,
 };
 const glass = (gTop, gLen) => new T.ShaderMaterial({ ...GLASS, uniforms: { gTop: { value: gTop }, gLen: { value: gLen }, gSide: { value: 0 }, warm: { value: 1 }, yb: { value: 0 } }, transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, side: T.FrontSide });
-const HOT = new T.MeshBasicMaterial({ color: new T.Color(3.2, 1.15, 0.28) });
 const mica = std(0xb9b2a4, 0.6, 0, { transparent: true, opacity: 0.75 }), wire = std(0x9a9a9c, 0.3, 0.9);
 let halo;
 function haloTex() { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, 'rgba(255,150,60,.55)'); r.addColorStop(.25, 'rgba(255,110,35,.17)'); r.addColorStop(1, 'rgba(255,80,20,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new T.CanvasTexture(c); }
@@ -46,7 +45,8 @@ const mesh = (g, m, x = 0, y = 0, z = 0) => { const o = new T.Mesh(g, m); o.posi
 const rod = (a, b, r, m) => { const d = b.clone().sub(a), o = new T.Mesh(new T.CylinderGeometry(r, r, d.length(), 6), m); o.position.copy(a).addScaledVector(d, .5); o.quaternion.setFromUnitVectors(V(0, 1), d.normalize()); return o; };
 
 export function buildTube(shape) {
-  const s = SHAPES[shape], G = new T.Group(), plates = [], b = s.base ? s.base[1] : 0.15, solid = (o) => { o.castShadow = true; o.receiveShadow = true; G.add(o); return o; };
+  const HOT = new T.MeshBasicMaterial(); // the glowing parts, one material per tube so that it can cool down
+  const s = SHAPES[shape], G = new T.Group(), plates = [], halos = [], b = s.base ? s.base[1] : 0.15, solid = (o) => { o.castShadow = true; o.receiveShadow = true; G.add(o); return o; };
   const { R, H } = s, pts = new T.SplineCurve(PROFILE[s.p](R, H).map(([r, y]) => new T.Vector2(r * R, y * H))).getPoints(72).map((v) => new T.Vector2(Math.max(0, v.x), v.y));
   const bulb = mesh(new T.LatheGeometry(pts, 72), glass(H * s.g[0], H * s.g[1]), 0, b, 0); bulb.renderOrder = 5; G.add(bulb);
   const shade = mesh(new T.LatheGeometry(pts.filter((_, i) => i % 6 === 0), 24), new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), 0, b, 0); shade.userData.proxy = true; G.add(shade);
@@ -69,8 +69,10 @@ export function buildTube(shape) {
   if (s.box) { const [w, h, d, c] = s.box, m = plateMat(c); solid(mesh(new RoundedBoxGeometry(w, h, d, 3, .3), m, 0, cy)); for (const k of [-1, 1]) solid(mesh(new T.BoxGeometry(.9, h * .95, .09), m, k * (w / 2 + .3), cy)); disc(R * .92, top(h) + .25); disc(R * .92, cy - h / 2 - .25); heater(-.35, top(h) + .5, .11); heater(.35, top(h) + .5, .11); heater(0, cy - h / 2 - .5, .12); }
   if (s.nine) { const m = plateMat(0x4b4c51), h = 2.1; for (const k of [-1, 1]) { solid(mesh(new RoundedBoxGeometry(.66, h, .95, 2, .1), m, k * .42, cy)); heater(k * .42, top(h) + .24, .06); heater(k * .42, cy - h / 2 - .22, .06); } disc(R * .93, top(h) + .13); disc(R * .93, cy - h / 2 - .1); solid(mesh(new T.CylinderGeometry(R * 1.02, R * 1.08, .3, 32), std(0x101012, .5), 0, .1)); }
   const ring = mesh(new T.TorusGeometry(R * .3, .035, 6, 32), wire, 0, b + H * (s.p === 'tube' || s.p === 'small' ? .8 : .8)); ring.rotation.x = Math.PI / 2; G.add(ring);
-  halo ||= haloTex(); for (const [x, y, z] of glow) { const q = new T.Sprite(new T.SpriteMaterial({ map: halo, blending: T.AdditiveBlending, depthWrite: false })); q.position.set(x, y, .3); q.scale.setScalar(z); q.renderOrder = 6; G.add(q); }
-  G.userData = { plates, height: b + H };
+  halo ||= haloTex(); for (const [x, y, z] of glow) { const q = new T.Sprite(new T.SpriteMaterial({ map: halo, blending: T.AdditiveBlending, depthWrite: false })); q.position.set(x, y, .3); q.scale.setScalar(z); q.renderOrder = 6; G.add(q); halos.push(q.material); }
+  G.userData = { plates, height: b + H, glow(h) { // h: relative heater temperature. Cooling metal fades to deep red before it goes dark
+    HOT.color.setRGB(.045 + 3.155 * h ** 4, .043 + 1.107 * h ** 7, .042 + .238 * h ** 9); const x = h ** 6; halos.forEach((m) => { m.opacity = x; m.visible = x > .002; }); bulb.material.uniforms.warm.value = x; } };
+  G.userData.glow(0);
   return G;
 }
 
@@ -96,16 +98,18 @@ export function createScene(canvas, on) {
   const seat = (x, z, R) => { add(mesh(new T.CylinderGeometry(R, R, .16, 48), std(0x9b9c9e, .25, .95), x, Y + .06, z)); add(mesh(new T.CylinderGeometry(R * .86, R * .86, .3, 48), std(0x0c0c0d, .6), x, Y + .1, z)); };
   const SLOT = { pow: [[-13, 3.2], [13, 3.2]], rect: [[0, 2.4]], drv: [[-5.2, 8.6], [5.2, 8.6]] }; const scl = { pow: 1.0, rect: 1.0, drv: 1.12 };
   SLOT.pow.forEach(([x, z]) => seat(x, z, 2.9)); SLOT.rect.forEach(([x, z]) => seat(x, z, 2.5)); SLOT.drv.forEach(([x, z]) => seat(x, z, 1.75));
-  // front: two knobs, bypass switch, pilot lamp
+  // front: two knobs, power switch, pilot lamp
   const pick = [body, deck, ...cans]; pick.forEach((o) => { o.userData.hit = 'chassis'; }); const knob = (name, x) => { const g = new T.Group(); g.position.set(x, 3.35, D / 2 - .35); g.rotation.x = Math.PI / 2; const a = mesh(new T.CylinderGeometry(1.55, 1.68, 1.9, 64), std(0x222224, .42, .3), 0, .95), c = mesh(new T.CylinderGeometry(1.42, 1.42, .1, 64), std(0x7d7c79, .35, .7), 0, 1.92), i = mesh(new T.BoxGeometry(.13, .06, .7), new T.MeshBasicMaterial({ color: 0xf2efe8 }), 0, 1.99, -.95); a.castShadow = true; g.add(a, c, i); amp.add(g); a.userData.hit = c.userData.hit = name; pick.push(a, c); return g; };
   const knobs = { watts: knob('watts', 11.6), volume: knob('volume', 16.4) };
-  const sw = new T.Group(); sw.position.set(-11.4, 3.35, D / 2 - .4); { const a = mesh(new T.CylinderGeometry(.62, .62, .25, 32), std(0x8d8d8f, .3, .9), 0, 0, .1); a.rotation.x = Math.PI / 2; const h = new T.Group(), l = mesh(new T.CylinderGeometry(.17, .3, 1.7, 20), std(0xb9b9bb, .22, .95), 0, 0, .85); l.rotation.x = Math.PI / 2; h.add(l); sw.add(a, h); sw.userData.h = h; const hit = mesh(new T.BoxGeometry(2.6, 2.6, 2.2), new T.MeshBasicMaterial({ visible: false }), 0, 0, .8); hit.userData.hit = 'bypass'; sw.add(hit); pick.push(hit); amp.add(sw); }
-  const led = mesh(new T.SphereGeometry(.2, 20, 14), new T.MeshBasicMaterial({ color: 0xffa040 }), -15.6, 3.35, D / 2 - .38); amp.add(led);
-  const lamps = [[-13, 18.8, 4.8, 58], [13, 18.8, 4.8, 58], [0, 16.6, 4, 30], [-5.2, 12.6, 9.6, 9], [5.2, 12.6, 9.6, 9]].map(([x, y, z, i]) => { const l = new T.PointLight(0xff7a2a, i, 26, 2); l.position.set(x, y, z); amp.add(l); return l; });
+  const sw = new T.Group(); sw.position.set(-11.4, 3.35, D / 2 - .4); { const a = mesh(new T.CylinderGeometry(.62, .62, .25, 32), std(0x8d8d8f, .3, .9), 0, 0, .1); a.rotation.x = Math.PI / 2; const h = new T.Group(), l = mesh(new T.CylinderGeometry(.17, .3, 1.7, 20), std(0xb9b9bb, .22, .95), 0, 0, .85); l.rotation.x = Math.PI / 2; h.add(l); sw.add(a, h); sw.userData.h = h; const hit = mesh(new T.BoxGeometry(2.6, 2.6, 2.2), new T.MeshBasicMaterial({ visible: false }), 0, 0, .8); hit.userData.hit = 'power'; h.rotation.x = .42; sw.add(hit); pick.push(hit); amp.add(sw); }
+  const led = mesh(new T.SphereGeometry(.2, 20, 14), new T.MeshBasicMaterial({ color: 0x3a3633 }), -15.6, 3.35, D / 2 - .38); amp.add(led);
+  const lamps = [[-13, 18.8, 4.8, 58], [13, 18.8, 4.8, 58], [0, 16.6, 4, 30], [-5.2, 12.6, 9.6, 9], [5.2, 12.6, 9.6, 9]].map(([x, y, z, i]) => { const l = new T.PointLight(0xff7a2a, i, 26, 2); l.position.set(x, y, z); l.userData.full = i; l.intensity = 0; amp.add(l); return l; });
+  const LAMPS = { pow: [0, 1], rect: [2], drv: [3, 4] }, heater = { pow: 0, rect: 0, drv: 0 }, tau = {}; let mains = false, last = performance.now();
+  function glow(slot) { const h = heater[slot]; tubes[slot].forEach((g) => g.userData.glow(h)); for (const i of LAMPS[slot]) lamps[i].intensity = lamps[i].userData.full * h ** 6; }
 
   const tubes = { pow: [], rect: [], drv: [] }, cur = {};
-  function setTube(slot, shape, key) { if (cur[slot] === key) return; cur[slot] = key; tubes[slot].forEach((g) => { amp.remove(g); g.traverse((o) => { o.geometry?.dispose(); }); for (let i = pick.length; i--;) if (pick[i].userData.root === g) pick.splice(i, 1); });
-    tubes[slot] = SLOT[slot].map(([x, z], side) => { const g = buildTube(shape); g.position.set(x, Y + .2, z); g.scale.setScalar(scl[slot]); g.traverse((o) => { if (o.userData.proxy) { o.userData.hit = slot; o.userData.side = side; o.userData.root = g; pick.push(o); } }); amp.add(g); return g; }); r.shadowMap.needsUpdate = true; hop = { slot, t: performance.now() }; dirty = 2; }
+  function setTube(slot, shape, key, time) { if (cur[slot] === key) return; tau[slot] = time; cur[slot] = key; tubes[slot].forEach((g) => { amp.remove(g); g.traverse((o) => { o.geometry?.dispose(); }); for (let i = pick.length; i--;) if (pick[i].userData.root === g) pick.splice(i, 1); });
+    tubes[slot] = SLOT[slot].map(([x, z], side) => { const g = buildTube(shape); g.position.set(x, Y + .2, z); g.scale.setScalar(scl[slot]); g.traverse((o) => { if (o.userData.proxy) { o.userData.hit = slot; o.userData.side = side; o.userData.root = g; pick.push(o); } }); amp.add(g); return g; }); glow(slot); r.shadowMap.needsUpdate = true; hop = { slot, t: performance.now() }; dirty = 2; }
   // camera
   const home = { az: -.2, el: .5, dist: 104 }, v = { ...home }, tgt = { ...home }, look = V(0, 8.3, 0); let hop = null, dirty = 2, shift = 0, side = 0, sideT = 0, heat = 0, vis = true;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches, ray = new T.Raycaster(), m2 = new T.Vector2(); let drag = null, hover = null;
@@ -130,13 +134,15 @@ export function createScene(canvas, on) {
   addEventListener('resize', () => { size(); tgt.dist = home.dist; }); size();
   function frame() { requestAnimationFrame(frame); const k = reduce ? 1 : .12; let mv = 0; for (const q of ['az', 'el', 'dist']) { const d = tgt[q] - v[q]; mv += Math.abs(d) / (q === 'dist' ? 80 : 1); v[q] += d * k; }
     if (hop) { const t = Math.min(1, (performance.now() - hop.t) / 420), y = reduce ? 0 : 3.2 * (1 - t) ** 3; tubes[hop.slot].forEach((g) => { g.position.y = Y + .2 + y; }); r.shadowMap.needsUpdate = true; dirty = 2; if (t >= 1) hop = null; }
+    const now = performance.now(), dt = Math.min(.1, (now - last) / 1000); last = now;
+    for (const s in heater) { const to = mains ? 1 : 0, d = to - heater[s]; if (!d) continue; heater[s] = Math.abs(d) < .002 ? to : heater[s] + d * (1 - Math.exp(-dt / tau[s][mains ? 0 : 1])); glow(s); dirty = 2; }
     for (const [o, k] of rocks) { const t = (performance.now() - k.t) / 1000, e = Math.exp(-t * 6); if (e < .02) { o.quaternion.copy(REST); rocks.delete(o); } else { ax.set(k.dir.z, 0, -k.dir.x); o.quaternion.setFromAxisAngle(ax, .085 * k.size * e * Math.sin(t * 52)); } if (o !== amp) r.shadowMap.needsUpdate = true; dirty = 2; }
     { const d = sideT - side; if (Math.abs(d) > .3) { side += d * (reduce ? 1 : .14); dirty = 2; } } if (mv > 1e-4) dirty = 2; if (dirty <= 0) return; dirty--;
     cam.position.set(look.x + v.dist * Math.sin(v.az) * Math.cos(v.el), look.y + v.dist * Math.sin(v.el), look.z + v.dist * Math.cos(v.az) * Math.cos(v.el)); cam.lookAt(look); S.fog.near = v.dist - 4; S.fog.far = v.dist + 130; cam.setViewOffset(innerWidth, innerHeight, side, -shift * innerHeight, innerWidth, innerHeight); r.render(S, cam); }
   frame();
   return { setTube, tapped, reset() { Object.assign(tgt, home); }, setSide(px) { sideT = px; dirty = 2; },
     setKnob(n, x) { const g = knobs[n], a = (.5 - x) * TURN; if (g.userData.a !== a) { g.userData.a = a; g.rotation.set(Math.PI / 2, 0, 0); g.rotateY(a); dirty = 2; } },
-    setBypass(b) { sw.userData.h.rotation.x = b ? .42 : -.42; led.material.color.set(b ? 0x4a4744 : 0xffa040); dirty = 2; },
+    setPower(p) { if (p === mains) return; mains = p; sw.userData.h.rotation.x = p ? -.42 : .42; led.material.color.set(p ? 0xffa040 : 0x3a3633); dirty = 2; },
     /** glow the plates red with the degree of overload, 0..1 */
     setHeat(x) { heat += (x - heat) * .18; const q = Math.round(heat * 40) / 40; if (setHeatLast !== q) { setHeatLast = q; tubes.pow.forEach((g) => g.userData.plates.forEach((m) => { m.emissiveIntensity = q * .42; })); dirty = 2; } } };
 }
