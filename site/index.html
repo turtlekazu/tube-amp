@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tube Amp</title>
+<meta name="claude:search" content="Real-time circuit simulation of a single-ended tube amplifier that plays your own music. Swap power tubes (WE 300B, WE 252A, 2A3, EL34, KT88), driver tubes and rectifiers, and compare with bypass. A charcoal 3D amplifier in a dark studio, with waveforms, plate curves and measurements. Also known as a vacuum tube or valve amp simulator, tube rolling.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="gl" aria-label="3D view of the tube amplifier. Click a tube to swap it"></canvas>
+<div id="vig"></div>
+
+<header id="intro">
+  <p>A physical simulation of a tube amplifier. Your music is played through the solved circuit. <button id="more" class="link">More</button></p>
+</header>
+
+<nav id="topright">
+  <button id="track" class="text">Nocturne Op. 9 No. 2</button><span id="time" class="mono">0:00</span>
+  <button id="ctlBtn" class="text" aria-expanded="false" aria-controls="controls">Controls</button>
+</nav>
+
+<section id="stats" aria-label="Measurements">
+  <div id="view" role="group" aria-label="Graph"><button data-v="wave">Waveform</button><button data-v="point">Operating point</button></div>
+  <canvas id="curve"></canvas>
+  <p id="key"></p>
+  <dl id="rows" class="mono"></dl>
+  <p id="warn" role="status"></p>
+</section>
+
+<section id="deck" aria-label="Playback">
+  <div id="chain">
+    <button data-slot="drv"><small>Driver</small><b></b></button><i></i>
+    <button data-slot="pow"><small>Power</small><b></b></button><i></i>
+    <button data-slot="rect"><small>Rectifier</small><b></b></button>
+  </div>
+  <div id="bar">
+    <button id="play" aria-label="Play"><svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M7 4.5v15l13-7.5z"/></svg></button>
+    <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position">
+    <div id="ab" role="group" aria-label="Compare"><button data-b="0" aria-pressed="true">Tubes</button><button data-b="1" aria-pressed="false">Bypass</button></div>
+    <button id="open" class="text" aria-expanded="false" aria-controls="tracks">Choose music</button><input id="file" type="file" accept="audio/*,.mp3,.m4a,.flac,.wav" hidden>
+  </div>
+</section>
+
+<footer id="corner"><button id="reset" class="text">Reset view</button><a class="text" href="https://github.com/turtlekazu/tube-amp" target="_blank" rel="noopener">Source</a></footer>
+
+<aside id="controls" class="panel" hidden>
+  <label>Drive<output id="wOut" class="mono"></output><input id="watts" type="range" min="0" max="100" step="1"></label>
+  <p>Output power aimed for at the loudest peaks. Higher means more distortion.</p>
+  <label>Volume<output id="vOut" class="mono"></output><input id="volume" type="range" min="0" max="100" step="1"></label>
+  <fieldset id="auto"><legend>Swapping tubes</legend><button data-v="1">Matched circuit</button><button data-v="0">Drop-in</button></fieldset>
+  <p id="autoNote"></p>
+  <fieldset id="load"><legend>Load</legend><button data-v="0">Speaker</button><button data-v="1">8 Ω resistor</button></fieldset>
+  <fieldset id="rate"><legend>Precision</legend><button data-v="0">Standard 96 kHz</button><button data-v="1">High 192 kHz</button></fieldset>
+</aside>
+
+<aside id="picker" class="panel" hidden aria-label="Choose a tube">
+  <header><h2></h2><button class="x" aria-label="Close">×</button></header>
+  <div id="list"></div><article id="card"></article>
+</aside>
+
+<aside id="tracks" class="panel" hidden aria-label="Choose music">
+  <header><h2>Music</h2><button class="x" aria-label="Close">×</button></header>
+  <button id="own">Open your own file<small>MP3, FLAC and more. Nothing is uploaded</small></button>
+  <div id="tlist"></div>
+</aside>
+
+<dialog id="about">
+  <button class="x" aria-label="Close">×</button>
+  <h2>Every sound is a solved circuit</h2>
+  <p>There are no tone effects. The equations of the driver tube, power tube, transformer, rectifier, power supply and speaker are solved about 100,000 times a second, and you hear the voltage at the speaker terminals.</p>
+  <h3>What to listen for</h3>
+  <ul>
+    <li><b>Bypass</b> is the source without the circuit. Loudness is matched automatically.</li>
+    <li>Raise <b>Drive</b> to make the distortion easier to hear.</li>
+    <li>Set <b>Load</b> to the 8 Ω resistor to remove the bass and treble lift caused by the speaker. Differences in distortion between power tubes are also clearer there.</li>
+    <li><b>Rectifiers</b> differ very little with the matched circuit. Choose Drop-in to see their voltages diverge.</li>
+  </ul>
+  <h3>Reading the graphs</h3>
+  <p><b>Waveform</b> overlays the source and what you are hearing. The lower line is the difference between them, magnified three times. It is flat in bypass; with tubes it shows distortion as well as shifts in phase and frequency response. <b>Operating point</b> plots the voltage and current of the power tube. The circuit keeps running during bypass.</p>
+  <h3>What is not modelled</h3>
+  <p>Variation between individual tubes and brands, ageing, microphonics and magnetic saturation of the transformer. This is a calculation of standard tubes as documented; it has not been compared by ear with real hardware.</p>
+  <h3>Recordings</h3>
+  <p>Performers, licences and sources appear when you pick a recording in the music list. The recordings are MP3 conversions and are not otherwise edited; only their peak levels are matched on playback.</p>
+  <h3>Controls</h3>
+  <p>Click a tube to swap it and drag to turn the view. The knobs on the front right are drive and volume. Space plays and pauses, B switches to bypass. Your music is processed on this device only and is never uploaded.</p>
+</dialog>
+<div id="drop">Drop your music here</div>
+<div id="msg" role="alert"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

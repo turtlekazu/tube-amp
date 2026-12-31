@@ -1,0 +1,14 @@
+{
+  "name": "tube-amp",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "npx --yes serve site",
+    "build": "./build.sh",
+    "deploy": "npx --yes wrangler deploy",
+    "test": "node test/combinations.mjs && node test/overload.mjs",
+    "test:quality": "node test/quality.mjs"
+  }
+}
